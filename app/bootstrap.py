@@ -7,6 +7,7 @@ from app.config import (
     GCS_DATABASE_OBJECT,
     MODEL_NAME,
     MODEL_REVISION,
+    ONNX_MODEL_DIR,
     SEARCH_SNAPSHOT_DIR,
     SQLITE_DB_PATH,
 )
@@ -50,6 +51,13 @@ def _download_database_from_gcs() -> None:
         .blob(GCS_DATABASE_OBJECT)
     )
     blob.download_to_filename(str(SQLITE_DB_PATH))
+
+
+def load_onnx_encoder():
+    from app.services.onnx_encoder import OnnxClipEncoder
+
+    print("Loading ONNX CLIP encoder...", flush=True)
+    return OnnxClipEncoder(ONNX_MODEL_DIR, MODEL_NAME, MODEL_REVISION)
 
 
 def load_clip_model():

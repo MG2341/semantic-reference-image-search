@@ -8,12 +8,16 @@ from app.web_search import SearchMatch
 
 
 class _Embedding:
-    def __getitem__(self, index):
-        assert index == 0
-        return self
-
     def tolist(self):
         return [1.0, 0.0]
+
+
+class _Encoder:
+    def encode_text(self, text):
+        return _Embedding()
+
+    def encode_image(self, image):
+        return _Embedding()
 
 
 def test_search_endpoint_loads_resources_at_startup(monkeypatch):
@@ -46,9 +50,9 @@ def test_search_endpoint_loads_resources_at_startup(monkeypatch):
 
     monkeypatch.setattr(web, "initialize_database", lambda: None)
 
-    def load_model():
+    def load_encoder():
         calls["model"] += 1
-        return "model", "processor"
+        return _Encoder()
 
     def load_index():
         calls["index"] += 1
@@ -61,11 +65,9 @@ def test_search_endpoint_loads_resources_at_startup(monkeypatch):
         calls["search"] += 1
         return [match]
 
-    monkeypatch.setattr(web, "load_clip_model", load_model)
+    monkeypatch.setattr(web, "load_onnx_encoder", load_encoder)
     monkeypatch.setattr(web, "load_search_index", load_index)
     monkeypatch.setattr(web, "search_index", search_index)
-    monkeypatch.setattr(web, "get_text_embedding", lambda *args: _Embedding())
-    monkeypatch.setattr(web, "get_image_embedding", lambda *args: _Embedding())
 
     image_bytes = BytesIO()
     Image.new("RGB", (1, 1), color="white").save(image_bytes, format="PNG")
@@ -118,10 +120,8 @@ def test_search_endpoint_loads_resources_at_startup(monkeypatch):
 
 def test_image_search_rejects_non_image_upload(monkeypatch):
     monkeypatch.setattr(web, "initialize_database", lambda: None)
-    monkeypatch.setattr(web, "load_clip_model", lambda: ("model", "processor"))
+    monkeypatch.setattr(web, "load_onnx_encoder", lambda: _Encoder())
     monkeypatch.setattr(web, "load_search_index", lambda: {})
-    monkeypatch.setattr(web, "get_text_embedding", lambda *args: _Embedding())
-    monkeypatch.setattr(web, "get_image_embedding", lambda *args: _Embedding())
 
     with TestClient(web.app) as client:
         response = client.post(
