@@ -22,7 +22,7 @@ def test_insert_embedding_stores_json_vector(tmp_path, monkeypatch):
     assert row == (
         "https://example.com/image.jpg",
         "example",
-        "The Metropolitan Museum of Art",
+        "Unknown",
         json.dumps([1.0, 2.5]),
     )
 
@@ -58,7 +58,32 @@ def test_init_db_adds_source_institution_to_existing_images(tmp_path, monkeypatc
             "SELECT source_institution FROM images"
         ).fetchone()
 
-    assert row == ("The Metropolitan Museum of Art",)
+    assert row == ("Unknown",)
+
+
+def test_init_db_repairs_embedding_dimension_metadata(tmp_path, monkeypatch):
+    database_path = tmp_path / "dimensions.db"
+    monkeypatch.setattr(sqlite, "DB_PATH", database_path)
+
+    sqlite.init_db()
+    sqlite.insert_embedding("https://example.com/image.jpg", "image", [1.0, 0.0])
+
+    with closing(sqlite3.connect(database_path)) as connection:
+        connection.execute(
+            "UPDATE embeddings SET dimensions = 1 "
+            "WHERE image_id = (SELECT id FROM images "
+            "WHERE image_url = 'https://example.com/image.jpg')"
+        )
+        connection.commit()
+
+    sqlite.init_db()
+
+    with closing(sqlite3.connect(database_path)) as connection:
+        dimensions = connection.execute(
+            "SELECT dimensions FROM embeddings"
+        ).fetchone()[0]
+
+    assert dimensions == 2
 
 
 def test_search_embeddings_returns_highest_similarity_first(tmp_path, monkeypatch):
@@ -115,6 +140,24 @@ def test_insert_embedding_skips_duplicate_url(tmp_path, monkeypatch):
     assert rows == [
         ("https://example.com/image.jpg", "first", "unknown", "[1.0]")
     ]
+
+
+def test_existing_image_urls_handles_more_than_sqlite_variable_limit(
+    tmp_path, monkeypatch
+):
+    database_path = tmp_path / "many-urls.db"
+    monkeypatch.setattr(sqlite, "DB_PATH", database_path)
+
+    sqlite.init_db()
+    existing_url = "https://example.com/existing.jpg"
+    sqlite.insert_embedding(existing_url, "existing", [1.0])
+    urls = [
+        f"https://example.com/image-{index}.jpg"
+        for index in range(1000)
+    ]
+    urls.append(existing_url)
+
+    assert sqlite.existing_image_urls(urls) == {existing_url}
 
 
 def test_insert_embedding_stores_model_metadata(tmp_path, monkeypatch):
@@ -196,6 +239,60 @@ def test_search_embeddings_rejects_dimension_mismatch(tmp_path, monkeypatch):
         assert "Embedding dimension mismatch" in str(error)
     else:
         raise AssertionError("Expected a dimension mismatch to raise ValueError")
+
+
+def test_existing_embedding_urls_are_model_version_aware(tmp_path, monkeypatch):
+    database_path = tmp_path / "model-aware.db"
+    monkeypatch.setattr(sqlite, "DB_PATH", database_path)
+
+    sqlite.init_db()
+    url = "https://example.com/image.jpg"
+    sqlite.insert_embedding(
+        url,
+        "example",
+        [1.0, 0.0],
+        model_name="old-model",
+        model_revision="old-revision",
+    )
+
+    assert sqlite.existing_embedding_urls(
+        [url],
+        model_name="current-model",
+        model_revision="current-revision",
+    ) == set()
+
+    sqlite.insert_embedding(
+        url,
+        "example",
+        [1.0, 0.0],
+        model_name="current-model",
+        model_revision="current-revision",
+    )
+
+    assert sqlite.existing_embedding_urls(
+        [url],
+        model_name="current-model",
+        model_revision="current-revision",
+    ) == {url}
+
+
+def test_existing_embedding_urls_batches_large_inputs(tmp_path, monkeypatch):
+    monkeypatch.setattr(sqlite, "DB_PATH", tmp_path / "batch.db")
+    sqlite.init_db()
+    url = "https://example.com/image.jpg"
+    sqlite.insert_embedding(url, "image", [1.0])
+    get_connection = sqlite.get_connection
+
+    def limited_connection():
+        connection = get_connection()
+        connection.setlimit(sqlite3.SQLITE_LIMIT_VARIABLE_NUMBER, 4)
+        return connection
+
+    monkeypatch.setattr(sqlite, "get_connection", limited_connection)
+    monkeypatch.setattr(sqlite, "SQLITE_VARIABLE_BATCH_SIZE", 2)
+    assert sqlite.existing_embedding_urls(
+        ["https://example.com/a", "https://example.com/b", url]
+    ) == {url}
 
 
 def test_scrape_progress_defaults_and_updates(tmp_path, monkeypatch):

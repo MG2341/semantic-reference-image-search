@@ -1,24 +1,26 @@
 from __future__ import annotations
 
 import json
-import math
-import os
 import secrets
 import sqlite3
 from contextlib import closing
-from pathlib import Path
 from typing import Sequence
 
-from app.config import MODEL_NAME, MODEL_REVISION
+from app.config import MODEL_NAME, MODEL_REVISION, SQLITE_DB_PATH
 from app.domain.models import (
     DEFAULT_SOURCE_INSTITUTION,
-    ImageRecord,
     SearchResult,
+)
+from app.services.search_service import (
+    embedding_norm,
+    normalize_embedding,
+    normalized_dot_product,
 )
 
 
-DB_PATH = Path(os.getenv("SQLITE_DB_PATH", "data/reference_images.db"))
+DB_PATH = SQLITE_DB_PATH
 DEFAULT_SOURCE_TYPE = "unknown"
+SQLITE_VARIABLE_BATCH_SIZE = 900
 
 
 def get_connection() -> sqlite3.Connection:
@@ -37,8 +39,26 @@ def init_db() -> None:
                 image_url TEXT NOT NULL UNIQUE,
                 source_page_url TEXT NOT NULL,
                 title TEXT,
+                artist TEXT,
+                date TEXT,
+                thumbnail_url TEXT,
+                credit_line TEXT,
+                object_name TEXT,
+                medium TEXT,
+                dimensions TEXT,
+                height TEXT,
+                width TEXT,
+                department TEXT,
+                classification TEXT,
+                culture TEXT,
+                period TEXT,
+                dynasty TEXT,
+                reign TEXT,
+                country TEXT,
+                accession_number TEXT,
+                is_public_domain INTEGER,
                 source_type TEXT NOT NULL DEFAULT 'unknown',
-                source_institution TEXT NOT NULL DEFAULT 'The Metropolitan Museum of Art',
+                source_institution TEXT NOT NULL DEFAULT 'Unknown',
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
                 last_checked_at TEXT
             );
@@ -63,6 +83,8 @@ def init_db() -> None:
         )
         _ensure_image_columns(conn)
         _ensure_progress_columns(conn)
+        _migrate_met_source_urls(conn)
+        _repair_embedding_dimensions(conn)
         _migrate_legacy_embeddings(conn)
         conn.execute("DROP VIEW IF EXISTS image_embeddings")
         conn.execute(
@@ -142,8 +164,65 @@ def _ensure_image_columns(conn: sqlite3.Connection) -> None:
     if "source_institution" not in columns:
         conn.execute(
             "ALTER TABLE images ADD COLUMN source_institution TEXT NOT NULL "
-            "DEFAULT 'The Metropolitan Museum of Art'"
+            "DEFAULT 'Unknown'"
         )
+    for column in (
+        "artist",
+        "date",
+        "thumbnail_url",
+        "credit_line",
+        "object_name",
+        "medium",
+        "dimensions",
+        "height",
+        "width",
+        "department",
+        "classification",
+        "culture",
+        "period",
+        "dynasty",
+        "reign",
+        "country",
+        "accession_number",
+        "is_public_domain",
+    ):
+        if column not in columns:
+            column_type = "INTEGER" if column == "is_public_domain" else "TEXT"
+            conn.execute(f"ALTER TABLE images ADD COLUMN {column} {column_type}")
+
+
+def _migrate_met_source_urls(conn: sqlite3.Connection) -> None:
+    conn.execute(
+        """
+        UPDATE images
+        SET source_page_url =
+            'https://www.metmuseum.org/art/collection/search/' ||
+            substr(source_page_url, instr(source_page_url, '/objects/') + 9)
+        WHERE source_page_url LIKE
+            'https://collectionapi.metmuseum.org/public/collection/v1/objects/%'
+        """
+    )
+
+
+def _repair_embedding_dimensions(conn: sqlite3.Connection) -> int:
+    repaired = 0
+    rows = conn.execute(
+        "SELECT id, dimensions, vector FROM embeddings"
+    ).fetchall()
+    for row in rows:
+        try:
+            actual_dimensions = len(json.loads(row["vector"]))
+        except (json.JSONDecodeError, TypeError, ValueError):
+            continue
+        if row["dimensions"] != actual_dimensions:
+            conn.execute(
+                "UPDATE embeddings SET dimensions = ? WHERE id = ?",
+                (actual_dimensions, row["id"]),
+            )
+            repaired += 1
+    if repaired:
+        conn.commit()
+    return repaired
 
 
 def _migrate_legacy_embeddings(conn: sqlite3.Connection) -> None:
@@ -211,18 +290,62 @@ def insert_embedding(
     source_institution: str = DEFAULT_SOURCE_INSTITUTION,
     model_name: str = MODEL_NAME,
     model_revision: str = MODEL_REVISION,
+    artist: str | None = None,
+    date: str | None = None,
+    thumbnail_url: str | None = None,
+    credit_line: str | None = None,
+    object_name: str | None = None,
+    medium: str | None = None,
+    dimensions: str | None = None,
+    height: str | None = None,
+    width: str | None = None,
+    department: str | None = None,
+    classification: str | None = None,
+    culture: str | None = None,
+    period: str | None = None,
+    dynasty: str | None = None,
+    reign: str | None = None,
+    country: str | None = None,
+    accession_number: str | None = None,
+    is_public_domain: bool | None = None,
 ) -> bool:
     vector = list(embedding)
     with closing(get_connection()) as conn:
         conn.execute(
             """
             INSERT INTO images (
-                image_url, source_page_url, title, source_type, source_institution
+                image_url, source_page_url, title, artist, date, thumbnail_url,
+                credit_line, object_name, medium, dimensions, height, width,
+                department, classification, culture, period, dynasty, reign,
+                country, accession_number, is_public_domain, source_type,
+                source_institution
             )
-            VALUES (?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(image_url) DO UPDATE SET
                 title = COALESCE(images.title, excluded.title),
                 source_page_url = COALESCE(images.source_page_url, excluded.source_page_url),
+                artist = COALESCE(images.artist, excluded.artist),
+                date = COALESCE(images.date, excluded.date),
+                thumbnail_url = COALESCE(images.thumbnail_url, excluded.thumbnail_url),
+                credit_line = COALESCE(images.credit_line, excluded.credit_line),
+                object_name = COALESCE(images.object_name, excluded.object_name),
+                medium = COALESCE(images.medium, excluded.medium),
+                dimensions = COALESCE(images.dimensions, excluded.dimensions),
+                height = COALESCE(images.height, excluded.height),
+                width = COALESCE(images.width, excluded.width),
+                department = COALESCE(images.department, excluded.department),
+                classification = COALESCE(images.classification, excluded.classification),
+                culture = COALESCE(images.culture, excluded.culture),
+                period = COALESCE(images.period, excluded.period),
+                dynasty = COALESCE(images.dynasty, excluded.dynasty),
+                reign = COALESCE(images.reign, excluded.reign),
+                country = COALESCE(images.country, excluded.country),
+                accession_number = COALESCE(
+                    images.accession_number, excluded.accession_number
+                ),
+                is_public_domain = COALESCE(
+                    images.is_public_domain, excluded.is_public_domain
+                ),
                 source_institution = COALESCE(
                     images.source_institution, excluded.source_institution
                 )
@@ -231,6 +354,24 @@ def insert_embedding(
                 url,
                 source_page_url or url,
                 label,
+                artist,
+                date,
+                thumbnail_url or url,
+                credit_line,
+                object_name,
+                medium,
+                dimensions,
+                height,
+                width,
+                department,
+                classification,
+                culture,
+                period,
+                dynasty,
+                reign,
+                country,
+                accession_number,
+                is_public_domain,
                 source_type,
                 source_institution,
             ),
@@ -261,13 +402,125 @@ def insert_embedding(
 def existing_image_urls(urls: Sequence[str]) -> set[str]:
     if not urls:
         return set()
-    placeholders = ",".join("?" for _ in urls)
+
+    existing: set[str] = set()
     with closing(get_connection()) as conn:
-        rows = conn.execute(
-            f"SELECT image_url FROM images WHERE image_url IN ({placeholders})",
-            tuple(urls),
-        ).fetchall()
-    return {row["image_url"] for row in rows}
+        for offset in range(0, len(urls), SQLITE_VARIABLE_BATCH_SIZE):
+            batch = urls[offset : offset + SQLITE_VARIABLE_BATCH_SIZE]
+            placeholders = ",".join("?" for _ in batch)
+            rows = conn.execute(
+                f"SELECT image_url FROM images WHERE image_url IN ({placeholders})",
+                tuple(batch),
+            ).fetchall()
+            existing.update(row["image_url"] for row in rows)
+    return existing
+
+
+def existing_embedding_urls(
+    urls: Sequence[str],
+    model_name: str = MODEL_NAME,
+    model_revision: str = MODEL_REVISION,
+) -> set[str]:
+    if not urls:
+        return set()
+    existing: set[str] = set()
+    with closing(get_connection()) as conn:
+        for offset in range(0, len(urls), SQLITE_VARIABLE_BATCH_SIZE):
+            batch = urls[offset : offset + SQLITE_VARIABLE_BATCH_SIZE]
+            placeholders = ",".join("?" for _ in batch)
+            rows = conn.execute(
+                f"""
+                SELECT images.image_url
+                FROM images
+                JOIN embeddings ON embeddings.image_id = images.id
+                WHERE images.image_url IN ({placeholders})
+                  AND embeddings.model_name = ?
+                  AND embeddings.model_revision = ?
+                """,
+                (*batch, model_name, model_revision),
+            ).fetchall()
+            existing.update(row["image_url"] for row in rows)
+    return existing
+
+
+def update_image_metadata(
+    image_id: int,
+    *,
+    source_page_url: str,
+    source_institution: str,
+    title: str | None,
+    artist: str | None,
+    date: str | None,
+    thumbnail_url: str | None,
+    credit_line: str | None,
+    object_name: str | None,
+    medium: str | None,
+    dimensions: str | None,
+    height: str | None,
+    width: str | None,
+    department: str | None,
+    classification: str | None,
+    culture: str | None,
+    period: str | None,
+    dynasty: str | None,
+    reign: str | None,
+    country: str | None,
+    accession_number: str | None,
+    is_public_domain: bool | None,
+) -> None:
+    with closing(get_connection()) as conn:
+        conn.execute(
+            """
+            UPDATE images
+            SET source_page_url = ?,
+                source_institution = ?,
+                title = ?,
+                artist = ?,
+                date = ?,
+                thumbnail_url = ?,
+                credit_line = ?,
+                object_name = ?,
+                medium = ?,
+                dimensions = ?,
+                height = ?,
+                width = ?,
+                department = ?,
+                classification = ?,
+                culture = ?,
+                period = ?,
+                dynasty = ?,
+                reign = ?,
+                country = ?,
+                accession_number = ?,
+                is_public_domain = ?
+            WHERE id = ?
+            """,
+            (
+                source_page_url,
+                source_institution,
+                title,
+                artist,
+                date,
+                thumbnail_url,
+                credit_line,
+                object_name,
+                medium,
+                dimensions,
+                height,
+                width,
+                department,
+                classification,
+                culture,
+                period,
+                dynasty,
+                reign,
+                country,
+                accession_number,
+                is_public_domain,
+                image_id,
+            ),
+        )
+        conn.commit()
 
 
 def search_embeddings(
@@ -280,10 +533,7 @@ def search_embeddings(
     if top_k < 1:
         raise ValueError("top_k must be at least 1")
 
-    query = list(query_embedding)
-    query_norm = math.sqrt(sum(value * value for value in query))
-    if query_norm == 0:
-        raise ValueError("query_embedding must not be a zero vector")
+    query = normalize_embedding(query_embedding, "query_embedding")
 
     with closing(get_connection()) as conn:
         rows = conn.execute(
@@ -309,13 +559,10 @@ def search_embeddings(
                 f"expected {len(query)}, got {row['dimensions']}"
             )
         embedding = json.loads(row["vector"])
-        embedding_norm = math.sqrt(sum(value * value for value in embedding))
-        if embedding_norm == 0:
+        if embedding_norm(embedding) == 0:
             continue
-        score = sum(
-            query_value * image_value
-            for query_value, image_value in zip(query, embedding)
-        ) / (query_norm * embedding_norm)
+        normalized_embedding = normalize_embedding(embedding, "document_embedding")
+        score = normalized_dot_product(query, normalized_embedding)
         results.append(
             SearchResult(
                 image_url=row["image_url"],

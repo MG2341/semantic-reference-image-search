@@ -5,16 +5,32 @@ supports semantic search over the stored images.
 
 ## Setup
 
-SQLite is included with Python; no database server or Docker is required.
-Install dependencies into the virtual environment:
+Use Python 3.10 or newer. From a fresh clone, create a virtual environment,
+install the pinned dependencies, and create a local environment file:
 
 ```powershell
+py -m venv .venv
 .\.venv\Scripts\Activate.ps1
-pip install -r requirements.txt
+python -m pip install -r requirements.txt
+Copy-Item .env.example .env
 ```
 
-The database is created at `data/reference_images.db`. Override it with
-`SQLITE_DB_PATH`.
+Start the web app with:
+
+```powershell
+uvicorn web:app --reload
+```
+
+Open `http://127.0.0.1:8000/`. On first startup, the CLIP model is downloaded.
+SQLite is included with Python; no database server or Docker is required. The
+database is created at `data/reference_images.db`. Runtime settings are read
+from `.env` or the process environment:
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `SQLITE_DB_PATH` | `data/reference_images.db` | Source SQLite database |
+| `CLIP_MODEL_NAME` | `openai/clip-vit-base-patch32` | Hugging Face model |
+| `CLIP_MODEL_REVISION` | `main` | Model revision |
 
 ## API ingestion
 
@@ -82,6 +98,61 @@ In `--all` mode, an object is accepted only when its API `objectName` field is
 exactly `Painting` (case-insensitive); object IDs themselves do not identify
 the object type.
 
+To backfill Met thumbnails and metadata for records already in the database
+without recomputing embeddings, run:
+
+```powershell
+python backfill_met_metadata.py --delay 0.2
+```
+
+Use `--max-images 20` to process a bounded batch first. The command fetches
+each existing Met object JSON record, stores its `primaryImageSmall` and
+public `objectURL`, plus artwork metadata such as artist, object type, medium,
+dimensions, department, classification, culture, period, and accession number.
+It leaves the stored embeddings unchanged.
+
+## Cleveland Museum of Art ingestion
+
+The Cleveland adapter uses the museum's Open Access API and stores its web
+image URLs, artwork metadata, source page URLs, and CLIP embeddings through the
+same ingestion pipeline as the other adapters.
+
+Verify a small sample without downloading images or changing the database:
+
+```powershell
+python cleveland_scrape.py --max-images 5 --dry-run
+python cleveland_scrape.py --query landscape --max-images 5 --dry-run
+```
+
+The dry run prints each discovered title, image URL, and museum page URL. Check
+that these records and URLs are correct before running the real small import:
+
+```powershell
+python cleveland_scrape.py --query landscape --max-images 5 --delay 1
+```
+
+To process the complete image-bearing CMA listing, use paginated requests:
+
+```powershell
+python cleveland_scrape.py --all --batch-size 1000 --delay 1
+```
+
+To resume an interrupted `--all` run:
+
+```powershell
+python cleveland_scrape.py --all --resume --batch-size 1000 --delay 0.1
+```
+
+The persisted offset is updated while ingestion runs. To recover from a known
+terminal image number manually, use `--start-index` with the API offset:
+
+```powershell
+python cleveland_scrape.py --all --start-index 17461 --batch-size 1000 --delay 0.1
+```
+
+The API is paginated in batches of at most 1000 records. Existing image URLs
+are deduplicated by the ingestion service, so rerunning the command is safe.
+
 ## Search
 
 ```powershell
@@ -92,6 +163,79 @@ python search.py "a dramatic scene" `
 
 Source types are assigned during ingestion and are never inferred from CLIP.
 Repeated source-type flags are combined with OR logic.
+
+## Database for deployment
+
+The original SQLite database is configured by `SQLITE_DB_PATH` and excluded
+from Git. For deployment, generate a matching normalized matrix and
+metadata-only SQLite file from the same database snapshot:
+
+```powershell
+.\.venv\Scripts\python.exe prepare_search_snapshot.py --database .\data\reference_images.db
+```
+
+The generated `search_snapshot` directory is excluded from Git but included
+in the Cloud Build source upload and Docker image. Cloud Run loads these
+files instead of downloading or processing the full database. The source
+database remains necessary for ingestion and future snapshot generation.
+Rebuild the snapshot and redeploy after changing metadata or embeddings.
+
+## Deploying to Google Cloud Run
+
+The application is containerized with a Dockerfile and ready to deploy to Google Cloud Run for a public HTTPS URL. 
+
+**Quick start:**
+1. Set up Google Cloud Project and CLI (`gcloud auth login`, etc.)
+2. Generate the search snapshot from your local full database
+3. Run `gcloud run deploy` with the appropriate environment variables
+
+For step-by-step instructions with explanations, see [DEPLOYMENT.md](./DEPLOYMENT.md).
+
+**After deployment:**
+- Your app will have a public HTTPS URL like `https://semantic-reference-image-search-xyz.run.app`
+- Optionally map a custom domain (`semantic-search.yoursite.com`)
+- New instances load the packaged snapshot and CLIP model before serving requests;
+  the model files are downloaded during image build, not instance startup
+- Costs depend on usage and free-tier eligibility
+
+
+## Web API
+
+Start the FastAPI application with Uvicorn:
+
+```powershell
+uvicorn web:app --reload
+```
+
+Open `http://127.0.0.1:8000/` for the plain JavaScript search page. It
+provides example queries, a responsive image grid, and links to the Met
+collection pages. The page hotlinks the stored `primaryImageSmall` URLs.
+
+The model and a normalized NumPy snapshot of stored embeddings are loaded once
+during application startup. Search requests encode the query, rank the
+in-memory vectors, and retrieve metadata for the best matches from SQLite:
+
+```text
+GET http://127.0.0.1:8000/search?q=a+red+flower&k=24
+```
+
+Each result includes the stored Met metadata and its cosine-similarity score.
+For local runs without `SEARCH_SNAPSHOT_DIR`, restart the application after
+ingestion so it rebuilds its in-memory index. When `SEARCH_SNAPSHOT_DIR` is
+set, it loads the precomputed matrix and metadata from that directory instead;
+regenerate and redeploy both files together after data changes.
+
+The web API also supports searching with an uploaded image:
+
+```text
+POST http://127.0.0.1:8000/search/image?k=24
+Content-Type: multipart/form-data
+file=<image>
+```
+
+The web page provides a `Search by image` control that sends local image files
+to this endpoint. Uploaded images are resized to a maximum dimension of 2048
+pixels before embedding and must be valid image files.
 
 ## Demo
 
@@ -117,9 +261,10 @@ SQLite separates image metadata from embeddings. Embeddings are tagged with
 the model name and revision, so changing models does not silently mix
 incompatible vectors. Existing databases using the old `image_embeddings`
 table are migrated on initialization.
-Image metadata includes `source_institution` (currently defaulting to `The
-Metropolitan Museum of Art`) separately from `source_type`. Future metadata can
-be added with a schema migration and backfilled by requesting each row's
+Image metadata includes `source_institution` separately from `source_type`.
+Generic API records use `Unknown` unless a scraper supplies an institution;
+the Met adapter explicitly assigns `The Metropolitan Museum of Art`. Future
+metadata can be added with a schema migration and backfilled by requesting each row's
 `source_page_url`; embeddings do not need to be regenerated.
 
 The project intentionally does not include generic HTML scraping or the

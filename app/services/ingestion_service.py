@@ -1,21 +1,33 @@
 from __future__ import annotations
 
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 
 import requests
 
-from app.db.sqlite import existing_image_urls
+from app.config import MODEL_NAME, MODEL_REVISION
+from app.db.sqlite import existing_embedding_urls
 from app.scraping.models import ScrapedImage
 from app.services.embedding_service import download_image, get_image_embedding
-from app.services.storage_service import save_image_embedding
+from app.services.storage_service import save_image_record_embedding
+
+
+ProgressCallback = Callable[[int, int, int], None]
+PROGRESS_INTERVAL_SECONDS = 60.0
 
 
 def process_images(
     images: Sequence[ScrapedImage],
     delay_seconds: float,
+    progress_callback: ProgressCallback | None = None,
+    progress_offset: int = 0,
+    progress_total: int | None = None,
 ) -> int:
-    known_urls = existing_image_urls([image.image_url for image in images])
+    known_urls = existing_embedding_urls(
+        [image.image_url for image in images],
+        model_name=MODEL_NAME,
+        model_revision=MODEL_REVISION,
+    )
     pending: list[ScrapedImage] = []
     queued_urls: set[str] = set()
     for image in images:
@@ -29,27 +41,36 @@ def process_images(
 
     model, processor = load_clip_model()
     saved_count = 0
+    last_progress_at = time.monotonic()
+    absolute_total = progress_total or progress_offset + len(pending)
     for index, image in enumerate(pending):
+        absolute_processed = progress_offset + index + 1
         print(
-            f"Processing image {index + 1}/{len(pending)}: {image.image_url}",
+            f"Processing image {absolute_processed}/{absolute_total}: "
+            f"{image.image_url}",
             flush=True,
         )
         try:
             downloaded_image = download_image(image.image_url)
             embedding = get_image_embedding(model, processor, downloaded_image)
-            saved = save_image_embedding(
-                url=image.image_url,
-                label=image.title or f"Scraped from {image.source_page_url}",
-                embedding=embedding[0].tolist(),
-                source_type=image.source_type,
-                source_page_url=image.source_page_url,
-                source_institution=image.source_institution,
-            )
+            saved = save_image_record_embedding(image, embedding[0].tolist())
             if saved:
                 saved_count += 1
         except (OSError, ValueError, requests.RequestException) as error:
             print(f"Skipping {image.image_url}: {error}", flush=True)
         finally:
+            processed_count = index + 1
+            now = time.monotonic()
+            if progress_callback and (
+                now - last_progress_at >= PROGRESS_INTERVAL_SECONDS
+                or processed_count == len(pending)
+            ):
+                progress_callback(
+                    progress_offset + processed_count,
+                    absolute_total,
+                    saved_count,
+                )
+                last_progress_at = now
             if index < len(pending) - 1:
                 time.sleep(delay_seconds)
     return saved_count

@@ -1,0 +1,106 @@
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import sqlite3
+import tempfile
+from contextlib import closing
+from pathlib import Path
+
+import numpy as np
+
+from app.config import MODEL_NAME, MODEL_REVISION
+from app.web_search import SearchIndex, load_search_index_from_connection
+
+
+_METADATA_COLUMNS = (
+    "id", "title", "artist", "date", "image_url", "thumbnail_url",
+    "source_page_url", "credit_line", "source_institution", "object_name",
+    "medium", "dimensions", "height", "width", "department",
+    "classification", "culture", "period", "dynasty", "reign", "country",
+    "accession_number", "is_public_domain",
+)
+
+
+def _sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as file:
+        for chunk in iter(lambda: file.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def create_snapshot(database: Path, output: Path) -> None:
+    output.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=output) as temporary:
+        staging = Path(temporary)
+        metadata_path = staging / "metadata.sqlite3"
+        index_path = staging / "index.npz"
+        with closing(sqlite3.connect(database.resolve().as_uri() + "?mode=ro", uri=True)) as source:
+            source.row_factory = sqlite3.Row
+            source.execute("BEGIN")
+            indexes = load_search_index_from_connection(source)
+            columns = ", ".join(_METADATA_COLUMNS)
+            definitions = ", ".join(
+                f"{column} {'INTEGER PRIMARY KEY' if column == 'id' else 'INTEGER' if column == 'is_public_domain' else 'TEXT'}"
+                for column in _METADATA_COLUMNS
+            )
+            placeholders = ", ".join("?" for _ in _METADATA_COLUMNS)
+            with closing(sqlite3.connect(metadata_path)) as metadata:
+                metadata.execute(f"CREATE TABLE images ({definitions})")
+                metadata.executemany(
+                    f"INSERT INTO images ({columns}) VALUES ({placeholders})",
+                    source.execute(f"SELECT {columns} FROM images"),
+                )
+                metadata.commit()
+
+        arrays = {}
+        for dimensions, index in indexes.items():
+            arrays[f"ids_{dimensions}"] = index.ids
+            arrays[f"vectors_{dimensions}"] = index.vectors
+        np.savez(index_path, **arrays)
+        manifest = {
+            "version": 1,
+            "model_name": MODEL_NAME,
+            "model_revision": MODEL_REVISION,
+            "dimensions": sorted(indexes),
+            "metadata_sha256": _sha256(metadata_path),
+            "index_sha256": _sha256(index_path),
+        }
+        (staging / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+        for name in ("metadata.sqlite3", "index.npz", "manifest.json"):
+            os.replace(staging / name, output / name)
+    print(f"Search snapshot created in {output}", flush=True)
+
+
+def load_snapshot(directory: Path) -> dict[int, SearchIndex]:
+    manifest = json.loads((directory / "manifest.json").read_text(encoding="utf-8"))
+    if (
+        manifest["version"] != 1
+        or manifest["model_name"] != MODEL_NAME
+        or manifest["model_revision"] != MODEL_REVISION
+    ):
+        raise ValueError("Search snapshot format or CLIP model does not match configuration")
+    for name, key in (("metadata.sqlite3", "metadata_sha256"), ("index.npz", "index_sha256")):
+        if _sha256(directory / name) != manifest[key]:
+            raise ValueError(f"Search snapshot checksum mismatch: {name}")
+
+    indexes = {}
+    with np.load(directory / "index.npz", allow_pickle=False) as arrays:
+        for dimensions in manifest["dimensions"]:
+            if not isinstance(dimensions, int) or dimensions < 1 or dimensions in indexes:
+                raise ValueError("Invalid search snapshot dimensions")
+            ids = arrays[f"ids_{dimensions}"]
+            vectors = arrays[f"vectors_{dimensions}"]
+            if (
+                ids.dtype != np.int64
+                or vectors.dtype != np.float32
+                or ids.ndim != 1
+                or not len(ids)
+                or vectors.shape != (len(ids), dimensions)
+                or not np.isfinite(vectors).all()
+            ):
+                raise ValueError("Invalid search snapshot arrays")
+            indexes[dimensions] = SearchIndex(ids=ids, vectors=vectors)
+    return indexes
