@@ -7,7 +7,6 @@ load_dotenv()
 
 MODEL_NAME = os.getenv("CLIP_MODEL_NAME", "openai/clip-vit-base-patch32")
 MODEL_REVISION = os.getenv("CLIP_MODEL_REVISION", "main")
-ONNX_MODEL_DIR = Path(os.getenv("ONNX_MODEL_DIR", "onnx_model"))
 SEARCH_SNAPSHOT_DIR = os.getenv("SEARCH_SNAPSHOT_DIR")
 SQLITE_DB_PATH = (
     Path(SEARCH_SNAPSHOT_DIR) / "metadata.sqlite3"

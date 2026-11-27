@@ -1,8 +1,7 @@
 # Deployment Guide: Google Cloud Run
 
 The container includes a precomputed NumPy matrix, its image IDs, and a
-metadata-only SQLite database, and the CLIP text and vision encoders exported
-to ONNX (run with ONNX Runtime, without PyTorch). Each
+metadata-only SQLite database, and the CLIP model and processor files. Each
 instance loads them before serving requests. Searches rank the matrix and
 fetch details only for matching IDs. Neither the full database nor CLIP files
 are downloaded at startup.
@@ -58,14 +57,9 @@ the build source or image. Do not commit the generated files.
 
 The snapshot records the model name and revision and checksums for both
 files. Startup fails if they do not match the configured model or are
-missing or damaged. The Docker build is multi-stage: a build stage installs
-PyTorch, downloads the CLIP model, exports its text and vision encoders to
-ONNX with `export_onnx_model.py`, and fails the build if the ONNX embeddings
-differ from PyTorch's. The runtime image installs only `requirements-web.txt`
-(no PyTorch or Transformers) and copies the exported `onnx_model` directory.
-Startup fails if its recorded model name and revision do not match
-`CLIP_MODEL_NAME` and `CLIP_MODEL_REVISION`. The vision encoder loads on the
-first image search to shorten cold starts.
+missing or damaged. The Docker build downloads the default CLIP model and
+processor and checks that they load offline. Runtime uses the packaged cache
+with `HF_HUB_OFFLINE=1`; it fails rather than downloading a different model.
 Use the same `CLIP_MODEL_NAME` and `CLIP_MODEL_REVISION` for snapshot
 generation, image build, and runtime. `main` is a mutable model revision;
 pin a specific revision for reproducible results.
@@ -118,8 +112,9 @@ not the source used by the running snapshot-mode service.
 - For a startup failure, check revision logs. A checksum or model mismatch
   means you should regenerate the complete snapshot with the intended model
   settings and redeploy. Do not mix files from different generations.
-- If the ONNX model is missing from the image or does not match the configured
-  model, rebuild with the correct model and revision.
+- If CLIP is missing from the image or does not match the configured model,
+  rebuild with the correct model and revision. Offline mode prevents a
+  runtime download from masking the mismatch.
 - Increase memory if logs indicate an out-of-memory error. The matrix and
   model consume memory per instance.
 - Cloud Run, Cloud Build, Artifact Registry, source storage, and network

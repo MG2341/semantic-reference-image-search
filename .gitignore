@@ -11,7 +11,6 @@ __pycache__/
 
 /data/
 /search_snapshot/
-/onnx_model/
 *.db
 *.sqlite
 *.sqlite3

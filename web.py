@@ -9,9 +9,10 @@ from fastapi.responses import FileResponse
 from PIL import Image
 from pydantic import BaseModel
 
-from app.bootstrap import initialize_database, load_onnx_encoder
+from app.bootstrap import initialize_database, load_clip_model
 from app.config import SEARCH_SNAPSHOT_DIR
 from app.search_snapshot import load_snapshot
+from app.services.embedding_service import get_image_embedding, get_text_embedding
 from app.services.image_service import prepare_image_for_search
 from app.web_search import SearchMatch, load_search_index, search_index
 
@@ -52,7 +53,9 @@ async def lifespan(app: FastAPI):
         else load_search_index()
     )
     print("Search embeddings loaded.", flush=True)
-    app.state.encoder = load_onnx_encoder()
+    model, processor = load_clip_model()
+    app.state.model = model
+    app.state.processor = processor
     yield
 
 
@@ -73,7 +76,7 @@ def search(
     if not q.strip():
         raise HTTPException(status_code=400, detail="q cannot be empty")
 
-    text_embedding = request.app.state.encoder.encode_text(q)
+    text_embedding = get_text_embedding(request.app.state.model, request.app.state.processor, q)[0]
     matches = search_index(text_embedding.tolist(), k, request.app.state.search_index)
     return [_to_response(match) for match in matches]
 
@@ -99,7 +102,7 @@ async def search_by_image(
             detail="file is not a valid image",
         ) from error
 
-    image_embedding = request.app.state.encoder.encode_image(image)
+    image_embedding = get_image_embedding(request.app.state.model, request.app.state.processor, image)[0]
     matches = search_index(image_embedding.tolist(), k, request.app.state.search_index)
     return [_to_response(match) for match in matches]
 

@@ -15,17 +15,13 @@ python -m pip install -r requirements.txt
 Copy-Item .env.example .env
 ```
 
-Export the ONNX CLIP encoders that the web app uses (once, and again whenever
-`CLIP_MODEL_NAME` or `CLIP_MODEL_REVISION` changes), then start the web app:
+Start the web app with:
 
 ```powershell
-python export_onnx_model.py
 uvicorn web:app --reload
 ```
 
-Open `http://127.0.0.1:8000/`. The export downloads the CLIP model on first
-run and writes `onnx_model/` (excluded from Git). The web app needs only
-`onnxruntime`, not PyTorch; the PyTorch model is still used by ingestion.
+Open `http://127.0.0.1:8000/`. On first startup, the CLIP model is downloaded.
 SQLite is included with Python; no database server or Docker is required. The
 database is created at `data/reference_images.db`. Runtime settings are read
 from `.env` or the process environment:
@@ -35,7 +31,6 @@ from `.env` or the process environment:
 | `SQLITE_DB_PATH` | `data/reference_images.db` | Source SQLite database |
 | `CLIP_MODEL_NAME` | `openai/clip-vit-base-patch32` | Hugging Face model |
 | `CLIP_MODEL_REVISION` | `main` | Model revision |
-| `ONNX_MODEL_DIR` | `onnx_model` | Directory written by `export_onnx_model.py` |
 
 ## API ingestion
 
@@ -199,8 +194,8 @@ For step-by-step instructions with explanations, see [DEPLOYMENT.md](./DEPLOYMEN
 **After deployment:**
 - Your app will have a public HTTPS URL like `https://semantic-reference-image-search-xyz.run.app`
 - Optionally map a custom domain (`semantic-search.yoursite.com`)
-- New instances load the packaged snapshot and ONNX CLIP encoders before serving
-  requests; the model is exported during image build, not instance startup
+- New instances load the packaged snapshot and CLIP model before serving requests;
+  the model files are downloaded during image build, not instance startup
 - Costs depend on usage and free-tier eligibility
 
 
