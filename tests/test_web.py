@@ -4,6 +4,7 @@ from PIL import Image
 from fastapi.testclient import TestClient
 
 import web
+from app.bootstrap import Encoder
 from app.web_search import SearchMatch
 
 
@@ -14,6 +15,10 @@ class _Embedding:
 
     def tolist(self):
         return [1.0, 0.0]
+
+
+def _fake_encoder():
+    return Encoder("model", "processor", lambda *args: _Embedding(), lambda *args: _Embedding())
 
 
 def test_search_endpoint_loads_resources_at_startup(monkeypatch):
@@ -46,9 +51,9 @@ def test_search_endpoint_loads_resources_at_startup(monkeypatch):
 
     monkeypatch.setattr(web, "initialize_database", lambda: None)
 
-    def load_model():
+    def load_encoder():
         calls["model"] += 1
-        return "model", "processor"
+        return _fake_encoder()
 
     def load_index():
         calls["index"] += 1
@@ -61,11 +66,9 @@ def test_search_endpoint_loads_resources_at_startup(monkeypatch):
         calls["search"] += 1
         return [match]
 
-    monkeypatch.setattr(web, "load_clip_model", load_model)
+    monkeypatch.setattr(web, "load_encoder", load_encoder)
     monkeypatch.setattr(web, "load_search_index", load_index)
     monkeypatch.setattr(web, "search_index", search_index)
-    monkeypatch.setattr(web, "get_text_embedding", lambda *args: _Embedding())
-    monkeypatch.setattr(web, "get_image_embedding", lambda *args: _Embedding())
 
     image_bytes = BytesIO()
     Image.new("RGB", (1, 1), color="white").save(image_bytes, format="PNG")
@@ -118,10 +121,8 @@ def test_search_endpoint_loads_resources_at_startup(monkeypatch):
 
 def test_image_search_rejects_non_image_upload(monkeypatch):
     monkeypatch.setattr(web, "initialize_database", lambda: None)
-    monkeypatch.setattr(web, "load_clip_model", lambda: ("model", "processor"))
+    monkeypatch.setattr(web, "load_encoder", _fake_encoder)
     monkeypatch.setattr(web, "load_search_index", lambda: {})
-    monkeypatch.setattr(web, "get_text_embedding", lambda *args: _Embedding())
-    monkeypatch.setattr(web, "get_image_embedding", lambda *args: _Embedding())
 
     with TestClient(web.app) as client:
         response = client.post(

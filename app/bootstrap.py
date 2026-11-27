@@ -1,16 +1,57 @@
 from __future__ import annotations
 
 import sqlite3
+from typing import Any, Callable, NamedTuple
 
 from app.config import (
+    ENCODER,
     GCS_DATABASE_BUCKET,
     GCS_DATABASE_OBJECT,
     MODEL_NAME,
     MODEL_REVISION,
+    ONNX_MODEL_DIR,
+    QUERY_CACHE_SIZE,
     SEARCH_SNAPSHOT_DIR,
     SQLITE_DB_PATH,
 )
 from app.db.sqlite import init_db
+
+
+class Encoder(NamedTuple):
+    """A query encoder backend; both backends share one call shape."""
+
+    model: Any
+    processor: Any
+    get_text_embedding: Callable[..., Any]
+    get_image_embedding: Callable[..., Any]
+    manifest: dict | None = None
+
+
+def load_encoder(kind: str = ENCODER) -> Encoder:
+    if kind == "onnx":
+        from app.services import onnx_encoder
+
+        model, processor = onnx_encoder.load_onnx_encoder(
+            ONNX_MODEL_DIR, MODEL_NAME, MODEL_REVISION, QUERY_CACHE_SIZE
+        )
+        return Encoder(
+            model,
+            processor,
+            onnx_encoder.get_text_embedding,
+            onnx_encoder.get_image_embedding,
+            model.manifest,
+        )
+    if kind == "torch":
+        from app.services import embedding_service
+
+        model, processor = load_clip_model()
+        return Encoder(
+            model,
+            processor,
+            embedding_service.get_text_embedding,
+            embedding_service.get_image_embedding,
+        )
+    raise ValueError(f"ENCODER must be 'onnx' or 'torch', got {kind!r}")
 
 
 def initialize_database() -> None:

@@ -49,7 +49,7 @@ def get_image_embedding(model: CLIPModel, processor: CLIPProcessor, image: Image
 
 
 def get_text_embedding(model: CLIPModel, processor: CLIPProcessor, text: str) -> torch.Tensor:
-    inputs = processor(text=[text], return_tensors="pt", padding=True)
+    inputs = processor(text=[text], return_tensors="pt", padding=True, truncation=True)
     device = next(model.parameters()).device
     inputs = {name: value.to(device) for name, value in inputs.items()}
     with torch.no_grad():
