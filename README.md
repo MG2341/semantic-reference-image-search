@@ -37,6 +37,7 @@ from `.env` or the process environment:
 | `ENCODER` | `torch` | `onnx` (ONNX Runtime, no PyTorch) or `torch`; the Docker image sets `onnx` |
 | `ONNX_MODEL_DIR` | `onnx_model` | Folder written by `scripts/export_onnx.py` |
 | `QUERY_CACHE_SIZE` | `256` | Number of repeated text queries cached by the ONNX encoder |
+| `SEARCH_SNAPSHOT_DIR` | unset | Folder with the prebuilt `index.npz`, `metadata.sqlite3` and `manifest.json` (see [Database for deployment](#database-for-deployment)). When set, the web app uses it instead of `SQLITE_DB_PATH`; the Docker image sets it. |
 
 ## ONNX query encoder
 

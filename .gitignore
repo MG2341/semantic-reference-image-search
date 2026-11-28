@@ -1,9 +1,17 @@
 .venv/
+venv/
 __pycache__/
 *.py[cod]
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
+.coverage
+dist/
+*.egg-info/
+.vscode/
+.idea/
+.DS_Store
+*.log
 
 .env
 .env.*
@@ -17,4 +25,6 @@ __pycache__/
 *.sqlite
 *.sqlite3
 *.npy
+*.npz
+*.onnx
 **/thumbnails/
