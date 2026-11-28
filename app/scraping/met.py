@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-import time
 import random
+import time
 from collections.abc import Mapping
 from typing import Any
 
@@ -9,7 +9,6 @@ import requests
 
 from app.domain.models import MET_SOURCE_INSTITUTION
 from app.scraping.models import ScrapedImage
-
 
 MET_API_BASE = "https://collectionapi.metmuseum.org/public/collection/v1.1"
 MET_OBJECT_API_BASE = "https://collectionapi.metmuseum.org/public/collection/v1"

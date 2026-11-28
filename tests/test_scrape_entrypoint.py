@@ -1,5 +1,5 @@
-import scrape
 import met_scrape
+import scrape
 
 
 def test_scrape_api_passes_pagination_options(monkeypatch):

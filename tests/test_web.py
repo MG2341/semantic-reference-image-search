@@ -1,9 +1,9 @@
-from io import BytesIO
 from concurrent.futures import ThreadPoolExecutor
+from io import BytesIO
 from threading import Event
 
-from PIL import Image
 from fastapi.testclient import TestClient
+from PIL import Image
 
 import web
 from app.bootstrap import Encoder

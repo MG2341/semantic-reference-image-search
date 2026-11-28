@@ -4,7 +4,6 @@ from typing import BinaryIO
 
 from PIL import Image
 
-
 MAX_SEARCH_IMAGE_DIMENSION = 2048
 
 

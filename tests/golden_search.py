@@ -117,7 +117,7 @@ def compare(expected: dict, actual: dict) -> list[str]:
         same_scores = len(wanted) == len(found) and all(
             abs(a["score"] - b["score"]) <= SCORE_TOLERANCE for a, b in zip(wanted, found)
         )
-        without_score = lambda items: [{k: v for k, v in item.items() if k != "score"} for item in items]  # noqa: E731
+        without_score = lambda items: [{k: v for k, v in item.items() if k != "score"} for item in items]
         if not same_scores or without_score(wanted) != without_score(found):
             problems.append("API response shape or content changed (contract_sample)")
     return problems

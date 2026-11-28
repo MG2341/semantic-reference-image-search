@@ -1,9 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Literal
-from typing import NamedTuple
-
+from typing import Literal, NamedTuple
 
 SourceType = Literal[
     "photo",

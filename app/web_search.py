@@ -1,10 +1,10 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Sequence
 from contextlib import closing
 from dataclasses import dataclass
 from sqlite3 import Connection, Row
-from typing import Sequence
 
 import numpy as np
 from numpy.typing import NDArray

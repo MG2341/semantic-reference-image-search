@@ -9,7 +9,6 @@ import json
 import time
 
 import numpy as np
-
 from _common import ROOT, TOP_K, top_ids
 from test_queries import QUERIES
 

@@ -1,7 +1,7 @@
 import pytest
 
-from app.db import sqlite
 from app import search_snapshot
+from app.db import sqlite
 from app.web_search import load_search_index, search_index
 
 

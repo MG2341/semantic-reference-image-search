@@ -13,7 +13,6 @@ import numpy as np
 from app.config import MODEL_NAME, MODEL_REVISION
 from app.web_search import SearchIndex, load_search_index_from_connection
 
-
 _METADATA_COLUMNS = (
     "id", "title", "artist", "date", "image_url", "thumbnail_url",
     "source_page_url", "credit_line", "source_institution", "object_name",

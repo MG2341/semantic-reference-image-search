@@ -11,7 +11,6 @@ from app.scraping.models import ScrapedImage
 from app.services.embedding_service import download_image, get_image_embedding
 from app.services.storage_service import save_image_record_embedding
 
-
 ProgressCallback = Callable[[int, int, int], None]
 PROGRESS_INTERVAL_SECONDS = 60.0
 

@@ -3,8 +3,8 @@ from __future__ import annotations
 import json
 import secrets
 import sqlite3
+from collections.abc import Sequence
 from contextlib import closing
-from typing import Sequence
 
 from app.config import MODEL_NAME, MODEL_REVISION, SQLITE_DB_PATH
 from app.domain.models import (
@@ -16,7 +16,6 @@ from app.services.search_service import (
     normalize_embedding,
     normalized_dot_product,
 )
-
 
 DB_PATH = SQLITE_DB_PATH
 DEFAULT_SOURCE_TYPE = "unknown"

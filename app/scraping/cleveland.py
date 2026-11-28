@@ -9,7 +9,6 @@ import requests
 
 from app.scraping.models import ScrapedImage
 
-
 CLEVELAND_API_URL = "https://openaccess-api.clevelandart.org/api/artworks/"
 CLEVELAND_SOURCE_INSTITUTION = "Cleveland Museum of Art"
 USER_AGENT = "reference-image-searcher/0.1"

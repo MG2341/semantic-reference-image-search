@@ -2,8 +2,8 @@ from __future__ import annotations
 
 import io
 
-import torch
 import requests
+import torch
 from PIL import Image
 from transformers import CLIPModel, CLIPProcessor
 
