@@ -257,7 +257,7 @@ and tests.
 | `requirements.txt` | 8 pinned server packages | **KEEP** (add direct `pydantic` pin; section 5.6) |
 | `requirements-dev.txt` | `-r requirements.txt` + 60 frozen packages | **CLARIFY** (direct vs transitive mixed) |
 | `.dockerignore` | Excludes `.git`, `data/`, `tests/`, ... | **CLARIFY** (misses `docs/`, int8 file) |
-| `.gcloudignore` | Only used by `gcloud run deploy --source` | **REMOVE-CANDIDATE** (D-11) |
+| `.gcloudignore` | Controls what `gcloud run deploy --source .` uploads (needed, see D-11) | **KEEP** |
 | `.gitignore` | Ignore rules | **CLARIFY** (section 5.8) |
 | `.env.example` | Sample settings | **CLARIFY** (missing `ENCODER`, `SEARCH_SNAPSHOT_DIR`, `ONNX_MODEL_DIR`, `QUERY_CACHE_SIZE`; has GCS lines) |
 | `README.md`, `DEPLOYMENT.md` | Docs | **KEEP** (a few stale statements, C-11) |
@@ -314,7 +314,7 @@ depends on how you use the project; **UNSURE** = I could not prove it.
 | D-8 | "Index per dimension" (`dict[int, SearchIndex]`) | In `web_search.search_index` the loop `for dimensions, index in indexes.items(): if dimensions != len(query): raise` raises as soon as *any* stored dimension differs, so a mixed index can never be searched. The snapshot has exactly one dimension (`[512]`). `tests/test_web_search.py::test_numpy_search_handles_empty_and_dimension_mismatch` pins that error. | PROVEN (generality that cannot work) | Use a single `SearchIndex`; keep the same error text for the mismatch case |
 | D-9 | Legacy-schema code in `init_db`: view `image_embeddings`, `_migrate_legacy_embeddings`, `_migrate_met_source_urls`, `_repair_embedding_dimensions`, `_ensure_image_columns/_progress_columns` | Real DB (read-only check): no legacy table (only a *view* named `image_embeddings`), 0 rows with the old Met API URL pattern, all 48,658 embeddings tagged with one model and 512 dims. The view is read only by tests. These run on **every** local start; `_repair_embedding_dimensions` JSON-parses all 48k vectors each time. | LIKELY dead for your DB; **UNSURE** for old DB copies/backups | Keep the code, run it once (use `PRAGMA user_version`) or drop it after you confirm no old DBs exist |
 | D-10 | Google Cloud Storage DB download: `bootstrap._download_database_from_gcs`, `GCS_DATABASE_*` in `config.py`, `.env.example`, 4 tests, `google-cloud-storage` in dev requirements | Not in README's settings table. DEPLOYMENT.md says these settings are "ignored" in snapshot mode. **Cannot work in the container**: `requirements.txt` has no `google-cloud-storage`. | LIKELY dead; UNSURE if you use it locally | Remove (decision Q-5) |
-| D-11 | `.gcloudignore` | Only read by `gcloud run deploy --source .`. DEPLOYMENT.md builds with local `docker build` + `docker push` and `--image`; no `--source` anywhere (grep). | LIKELY unused; UNSURE if you ever deploy with `--source` | Remove |
+| D-11 | `.gcloudignore` | **CORRECTED after Phase 2:** this file is needed. You deploy with `gcloud run deploy --source .`; without it gcloud falls back to `.gitignore` and does not upload `onnx_model/` or `search_snapshot/`, so the build fails (proven with `gcloud meta list-files-for-upload`). My original reading ("DEPLOYMENT.md uses docker build/push, no `--source`") was wrong about how you really deploy. | PROVEN needed | **KEEP** (restored in `908ca39`) |
 | D-12 | int8 experiment: `--int8` in `export_onnx.py`, int8 branch in `compare_encoders.py`, `onnx_model/text_model.int8.onnx` | Report: mean cosine 0.899, top-10 identical for 0/204 queries -> "keep float32". Dockerfile does not copy the int8 file. The file is still sent to Docker as build context (64 MB). | PROVEN (rejected experiment) | Delete the local file now; code removal optional (it documents why float32) |
 | D-13 | `scripts/baseline.py` and `baseline/baseline.npz|json` | `grep baseline\.(npz\|json)`: only `scripts/baseline.py` writes them; no script reads them. `compare_encoders.py` recomputes PyTorch vectors itself. README step 1 tells you to run it "before changing anything" (one-time, now historic). | LIKELY; UNSURE if you want the frozen "before" record | Remove script and files, or keep as history |
 | D-14 | Unused DB columns | `images.last_checked_at`: written/read nowhere, 0 non-null rows. `created_at` only defaulted. Stale row `scrape_progress.met-all-random` (code only uses `met-paintings-random`). | PROVEN unused | **Leave in the DB** (dropping columns from a 630 MB DB is risky); stop declaring them in new schemas only if you create fresh DBs |
@@ -439,7 +439,7 @@ snapshot create/load/corrupt, DB, scrapers, ingestion). Missing:
 `/onnx_model/`, `/baseline/`, `*.db`, `*.sqlite*`, `*.npy`. Missing:
 `*.npz`, `*.onnx` (only protected by their folder rule), `.vscode/`, `.idea/`,
 `venv/`, `.coverage`, `dist/`, `*.egg-info/`, `*.log`, `.DS_Store`.
-`.dockerignore` lacks `docs/`, `*.md` and the int8 file; `.gcloudignore` is stale (D-11).
+`.dockerignore` lacks `docs/`, `*.md` and the int8 file; `.gcloudignore` is needed for `--source` deploys (D-11, corrected).
 `reports/` is tracked on purpose (README links it).
 
 ### 5.9 Data-quality items (outside code, but you should know)
@@ -532,7 +532,7 @@ I will not start Phase 2 until you answer. Short answers are fine ("Q-2: remove"
 | Q-3 | Do you still use `python search.py`? (If not, we can remove it, its pipeline helper and the slow pure-Python search.) | D-4 | Remove, after replacing the test oracle |
 | Q-4 | Do old database copies/backups exist that still need the legacy-schema migration? | D-9 | If no: run-once or remove |
 | Q-5 | Do you use the Google Cloud Storage database download anywhere? | D-10 | Remove |
-| Q-6 | Do you ever deploy with `gcloud run deploy --source .`? | D-11 | No: remove `.gcloudignore` |
+| Q-6 | ~~Do you ever deploy with `gcloud run deploy --source .`?~~ Answered by experience: yes, so `.gcloudignore` stays. | D-11 | Keep |
 | Q-7 | Keep the int8 experiment code and the `baseline/` "before" record, or delete? | D-12, D-13 | Delete the 64 MB int8 file and the `baseline.npz`; keep `measure_*.json` (README numbers) |
 | Q-8 | Exclude the 39 legacy junk rows from the deployed snapshot? (Changes search results slightly.) | D-17 | Yes, as a separate, approved step (H-6) |
 | Q-9 | Which items of section 6.3 (H-1 to H-10) do you want, and in which order? | section 5 | H-8, H-3, H-2, H-5 first |
