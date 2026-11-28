@@ -18,20 +18,6 @@ def embedding_norm(vector: Sequence[float]) -> float:
     return math.sqrt(sum(float(value) * float(value) for value in vector))
 
 
-def cosine_similarity(
-    query_embedding: Sequence[float],
-    document_embedding: Sequence[float],
-) -> float:
-    query = normalize_embedding(query_embedding, "query_embedding")
-    document = normalize_embedding(document_embedding, "document_embedding")
-    if len(query) != len(document):
-        raise ValueError(
-            "Embedding dimension mismatch: "
-            f"query has {len(query)} values, document has {len(document)}"
-        )
-    return normalized_dot_product(query, document)
-
-
 def normalized_dot_product(
     first: Sequence[float],
     second: Sequence[float],

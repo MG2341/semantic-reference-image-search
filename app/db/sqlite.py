@@ -398,23 +398,6 @@ def insert_embedding(
         return cursor.rowcount == 1
 
 
-def existing_image_urls(urls: Sequence[str]) -> set[str]:
-    if not urls:
-        return set()
-
-    existing: set[str] = set()
-    with closing(get_connection()) as conn:
-        for offset in range(0, len(urls), SQLITE_VARIABLE_BATCH_SIZE):
-            batch = urls[offset : offset + SQLITE_VARIABLE_BATCH_SIZE]
-            placeholders = ",".join("?" for _ in batch)
-            rows = conn.execute(
-                f"SELECT image_url FROM images WHERE image_url IN ({placeholders})",
-                tuple(batch),
-            ).fetchall()
-            existing.update(row["image_url"] for row in rows)
-    return existing
-
-
 def existing_embedding_urls(
     urls: Sequence[str],
     model_name: str = MODEL_NAME,
