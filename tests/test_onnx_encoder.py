@@ -1,0 +1,74 @@
+import json
+
+import numpy as np
+import pytest
+from PIL import Image
+
+from app.search_snapshot import check_model_matches_snapshot
+from app.services import onnx_encoder
+from app.services.onnx_encoder import OnnxModel, OnnxProcessor, load_onnx_encoder
+
+
+def _write_manifest(directory, name="openai/clip-vit-base-patch32", revision="main"):
+    (directory / "manifest.json").write_text(
+        json.dumps({"model_name": name, "model_revision": revision}), encoding="utf-8"
+    )
+
+
+def test_loader_rejects_model_that_does_not_match_configuration(tmp_path):
+    _write_manifest(tmp_path, name="other/model")
+
+    with pytest.raises(RuntimeError, match="does not match"):
+        load_onnx_encoder(tmp_path, "openai/clip-vit-base-patch32", "main")
+
+
+def test_encoder_manifest_must_match_snapshot_manifest(tmp_path):
+    _write_manifest(tmp_path, revision="abc")
+
+    check_model_matches_snapshot(tmp_path, {"model_name": "openai/clip-vit-base-patch32", "model_revision": "abc"})
+    with pytest.raises(RuntimeError, match="model_revision"):
+        check_model_matches_snapshot(
+            tmp_path, {"model_name": "openai/clip-vit-base-patch32", "model_revision": "main"}
+        )
+
+
+def test_preprocess_image_resizes_crops_and_normalizes():
+    processor = object.__new__(OnnxProcessor)
+    processor.shortest_edge = 4
+    processor.crop_size = 4
+    processor.mean = np.asarray([0.5, 0.5, 0.5], dtype=np.float32)[:, None, None]
+    processor.std = np.asarray([0.25, 0.25, 0.25], dtype=np.float32)[:, None, None]
+
+    pixels = processor.preprocess_image(Image.new("RGB", (16, 8), (255, 0, 255)))
+
+    assert pixels.shape == (3, 4, 4)
+    assert pixels.dtype == np.float32
+    np.testing.assert_allclose(pixels[0], 2.0)
+    np.testing.assert_allclose(pixels[1], -2.0)
+    np.testing.assert_allclose(pixels[2], 2.0)
+
+
+def test_text_embedding_is_normalized_and_cached(tmp_path):
+    class Tokenizer:
+        def encode(self, text):
+            return type("Encoding", (), {"ids": [49406, 1, 49407]})()
+
+    class Session:
+        runs = 0
+
+        def run(self, _outputs, inputs):
+            Session.runs += 1
+            assert inputs["input_ids"].shape == (1, 3)
+            return [np.asarray([[3.0, 4.0]], dtype=np.float32)]
+
+    model = OnnxModel(tmp_path, Session(), {}, cache_size=1)
+    processor = type("Processor", (), {"tokenizer": Tokenizer()})()
+
+    first = onnx_encoder.get_text_embedding(model, processor, "cat")
+    second = onnx_encoder.get_text_embedding(model, processor, "cat")
+    onnx_encoder.get_text_embedding(model, processor, "dog")
+    onnx_encoder.get_text_embedding(model, processor, "cat")
+
+    np.testing.assert_allclose(first, [[0.6, 0.8]], rtol=1e-6)
+    assert second is first
+    assert Session.runs == 3

@@ -74,6 +74,17 @@ def create_snapshot(database: Path, output: Path) -> None:
     print(f"Search snapshot created in {output}", flush=True)
 
 
+def check_model_matches_snapshot(directory: Path, encoder_manifest: dict) -> None:
+    """Refuse to serve when the encoder and the stored matrix come from different models."""
+    snapshot = json.loads((directory / "manifest.json").read_text(encoding="utf-8"))
+    for key in ("model_name", "model_revision"):
+        if snapshot[key] != encoder_manifest[key]:
+            raise RuntimeError(
+                f"ONNX model {key} {encoder_manifest[key]!r} does not match search "
+                f"snapshot {key} {snapshot[key]!r}; regenerate one of them."
+            )
+
+
 def load_snapshot(directory: Path) -> dict[int, SearchIndex]:
     manifest = json.loads((directory / "manifest.json").read_text(encoding="utf-8"))
     if (

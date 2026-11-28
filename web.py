@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from app.startup_log import log
+
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated
@@ -9,12 +11,13 @@ from fastapi.responses import FileResponse
 from PIL import Image
 from pydantic import BaseModel
 
-from app.bootstrap import initialize_database, load_clip_model
+from app.bootstrap import initialize_database, load_encoder
 from app.config import SEARCH_SNAPSHOT_DIR
-from app.search_snapshot import load_snapshot
-from app.services.embedding_service import get_image_embedding, get_text_embedding
+from app.search_snapshot import check_model_matches_snapshot, load_snapshot
 from app.services.image_service import prepare_image_for_search
 from app.web_search import SearchMatch, load_search_index, search_index
+
+log("libraries imported")
 
 
 class SearchResponse(BaseModel):
@@ -46,16 +49,16 @@ class SearchResponse(BaseModel):
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     initialize_database()
+    app.state.encoder = load_encoder()
     print("Loading search embeddings...", flush=True)
     app.state.search_index = (
         load_snapshot(Path(SEARCH_SNAPSHOT_DIR))
         if SEARCH_SNAPSHOT_DIR
         else load_search_index()
     )
-    print("Search embeddings loaded.", flush=True)
-    model, processor = load_clip_model()
-    app.state.model = model
-    app.state.processor = processor
+    if SEARCH_SNAPSHOT_DIR and app.state.encoder.manifest:
+        check_model_matches_snapshot(Path(SEARCH_SNAPSHOT_DIR), app.state.encoder.manifest)
+    log("data loaded")
     yield
 
 
@@ -76,7 +79,8 @@ def search(
     if not q.strip():
         raise HTTPException(status_code=400, detail="q cannot be empty")
 
-    text_embedding = get_text_embedding(request.app.state.model, request.app.state.processor, q)[0]
+    encoder = request.app.state.encoder
+    text_embedding = encoder.get_text_embedding(encoder.model, encoder.processor, q)[0]
     matches = search_index(text_embedding.tolist(), k, request.app.state.search_index)
     return [_to_response(match) for match in matches]
 
@@ -102,7 +106,8 @@ async def search_by_image(
             detail="file is not a valid image",
         ) from error
 
-    image_embedding = get_image_embedding(request.app.state.model, request.app.state.processor, image)[0]
+    encoder = request.app.state.encoder
+    image_embedding = encoder.get_image_embedding(encoder.model, encoder.processor, image)[0]
     matches = search_index(image_embedding.tolist(), k, request.app.state.search_index)
     return [_to_response(match) for match in matches]
 

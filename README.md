@@ -11,7 +11,7 @@ install the pinned dependencies, and create a local environment file:
 ```powershell
 py -m venv .venv
 .\.venv\Scripts\Activate.ps1
-python -m pip install -r requirements.txt
+python -m pip install -r requirements-dev.txt
 Copy-Item .env.example .env
 ```
 
@@ -21,7 +21,10 @@ Start the web app with:
 uvicorn web:app --reload
 ```
 
-Open `http://127.0.0.1:8000/`. On first startup, the CLIP model is downloaded.
+Open `http://127.0.0.1:8000/`. By default the web app encodes queries with
+PyTorch and downloads the CLIP model on first startup. To use the ONNX encoder
+that Cloud Run uses, export it once and set `ENCODER=onnx` (see
+[ONNX query encoder](#onnx-query-encoder)).
 SQLite is included with Python; no database server or Docker is required. The
 database is created at `data/reference_images.db`. Runtime settings are read
 from `.env` or the process environment:
@@ -31,6 +34,48 @@ from `.env` or the process environment:
 | `SQLITE_DB_PATH` | `data/reference_images.db` | Source SQLite database |
 | `CLIP_MODEL_NAME` | `openai/clip-vit-base-patch32` | Hugging Face model |
 | `CLIP_MODEL_REVISION` | `main` | Model revision |
+| `ENCODER` | `torch` | `onnx` (ONNX Runtime, no PyTorch) or `torch`; the Docker image sets `onnx` |
+| `ONNX_MODEL_DIR` | `onnx_model` | Folder written by `scripts/export_onnx.py` |
+| `QUERY_CACHE_SIZE` | `256` | Number of repeated text queries cached by the ONNX encoder |
+
+## ONNX query encoder
+
+The web server can run the CLIP text tower, and the image tower used for photo
+search, with ONNX Runtime instead of PyTorch. The model is the same
+(`CLIP_MODEL_NAME` at `CLIP_MODEL_REVISION`), so the stored vectors stay valid.
+Startup fails if the ONNX model, the search snapshot, and the configuration
+name different models. The image tower loads on the first photo search.
+
+```powershell
+# 1. Record what the current PyTorch encoder returns (before changing anything)
+python scripts\baseline.py
+# 2. Export the ONNX files to onnx_model\ (add --int8 to also try int8)
+python scripts\export_onnx.py
+# 3. Compare PyTorch and ONNX; writes reports\onnx_comparison.md
+python scripts\compare_encoders.py
+# 4. Run the server with the ONNX encoder
+$env:ENCODER = "onnx"; uvicorn web:app
+# 5. Measure cold start, peak memory and search latency
+python scripts\measure_server.py --label mine --env ENCODER=onnx
+```
+
+The comparison in [reports/onnx_comparison.md](./reports/onnx_comparison.md)
+found identical top-10 results for all 204 test queries and 20 test images.
+int8 quantization changed results too much (mean cosine 0.90), so float32 is used.
+
+### Before and after
+
+Measured on the development Windows machine, running `uvicorn web:app` with
+1 worker. The size rows are the Python packages and model files; they are a
+proxy, not the Docker image size (run `docker images` after building for that).
+
+| | PyTorch (`ENCODER=torch`) | ONNX (`ENCODER=onnx`) |
+| --- | --- | --- |
+| Cold start (process start to first response) | 7.98 s | 3.26 s |
+| Peak memory (RSS) | 625 MB | 450 MB |
+| Warm text search, median / p95 | 37.1 / 60.8 ms | 31.5 / 45.7 ms |
+| Python packages | 966 MB | 181 MB |
+| Model files | 581 MB | 580 MB |
 
 ## API ingestion
 
@@ -175,7 +220,7 @@ metadata-only SQLite file from the same database snapshot:
 ```
 
 The generated `search_snapshot` directory is excluded from Git but included
-in the Cloud Build source upload and Docker image. Cloud Run loads these
+in the Docker image you build locally. Cloud Run loads these
 files instead of downloading or processing the full database. The source
 database remains necessary for ingestion and future snapshot generation.
 Rebuild the snapshot and redeploy after changing metadata or embeddings.
@@ -195,7 +240,7 @@ For step-by-step instructions with explanations, see [DEPLOYMENT.md](./DEPLOYMEN
 - Your app will have a public HTTPS URL like `https://semantic-reference-image-search-xyz.run.app`
 - Optionally map a custom domain (`semantic-search.yoursite.com`)
 - New instances load the packaged snapshot and CLIP model before serving requests;
-  the model files are downloaded during image build, not instance startup
+  the ONNX model files are packaged into the image at build time, not downloaded at startup
 - Costs depend on usage and free-tier eligibility
 
 
