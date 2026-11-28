@@ -2,12 +2,16 @@ from __future__ import annotations
 
 from app.startup_log import log
 
+import math
+import threading
+import time
+from collections import deque
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated
 
 from fastapi import FastAPI, File, HTTPException, Query, Request, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from PIL import Image
 from pydantic import BaseModel
 
@@ -18,6 +22,9 @@ from app.services.image_service import prepare_image_for_search
 from app.web_search import SearchMatch, load_search_index, search_index
 
 log("libraries imported")
+
+WARMUP_LIMIT = 30
+WARMUP_WINDOW_SECONDS = 60
 
 
 class SearchResponse(BaseModel):
@@ -50,6 +57,8 @@ class SearchResponse(BaseModel):
 async def lifespan(app: FastAPI):
     initialize_database()
     app.state.encoder = load_encoder()
+    app.state.warmup_requests = deque()
+    app.state.warmup_rate_lock = threading.Lock()
     print("Loading search embeddings...", flush=True)
     app.state.search_index = (
         load_snapshot(Path(SEARCH_SNAPSHOT_DIR))
@@ -68,6 +77,25 @@ app = FastAPI(title="Semantic Reference Image Search", lifespan=lifespan)
 @app.get("/", include_in_schema=False)
 def index() -> FileResponse:
     return FileResponse(Path(__file__).with_name("index.html"), media_type="text/html")
+
+
+@app.post("/api/warmup-image", status_code=204)
+def warmup_image(request: Request) -> Response:
+    with request.app.state.warmup_rate_lock:
+        now = time.monotonic()
+        timestamps = request.app.state.warmup_requests
+        while timestamps and now - timestamps[0] >= WARMUP_WINDOW_SECONDS:
+            timestamps.popleft()
+        if len(timestamps) >= WARMUP_LIMIT:
+            retry_after = max(1, math.ceil(WARMUP_WINDOW_SECONDS - (now - timestamps[0])))
+            raise HTTPException(
+                status_code=429,
+                detail="Image warmup rate limit exceeded",
+                headers={"Retry-After": str(retry_after)},
+            )
+        timestamps.append(now)
+    request.app.state.encoder.warmup_image()
+    return Response(status_code=204)
 
 
 @app.get("/search", response_model=list[SearchResponse])

@@ -1,6 +1,10 @@
 import json
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event
+from unittest.mock import Mock
 
 import numpy as np
+import onnxruntime as ort
 import pytest
 from PIL import Image
 
@@ -72,3 +76,45 @@ def test_text_embedding_is_normalized_and_cached(tmp_path):
     np.testing.assert_allclose(first, [[0.6, 0.8]], rtol=1e-6)
     assert second is first
     assert Session.runs == 3
+
+
+def test_vision_session_is_loaded_once_for_concurrent_warmup_and_search(tmp_path, monkeypatch, capsys):
+    entered = Event()
+    release = Event()
+    calls = []
+    session = Mock(spec=ort.InferenceSession)
+
+    def create_session(path):
+        calls.append(path)
+        entered.set()
+        assert release.wait(timeout=5)
+        return session
+
+    monkeypatch.setattr(onnx_encoder, "_create_session", create_session)
+    model = OnnxModel(tmp_path, Mock(spec=ort.InferenceSession), {}, cache_size=0)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        warmup = pool.submit(model.warmup_image)
+        try:
+            assert entered.wait(timeout=5)
+            search_session = pool.submit(lambda: model.vision_session)
+            assert not search_session.done()
+        finally:
+            release.set()
+        assert warmup.result(timeout=5) is None
+        assert search_session.result(timeout=5) is session
+    assert calls == [tmp_path / "vision_model.onnx"]
+    assert "vision session ready (loaded in " in capsys.readouterr().out
+
+
+def test_failed_vision_load_can_be_retried(tmp_path, monkeypatch):
+    session = Mock(spec=ort.InferenceSession)
+    create_session = Mock(side_effect=[RuntimeError("load failed"), session])
+    monkeypatch.setattr(onnx_encoder, "_create_session", create_session)
+    model = OnnxModel(tmp_path, Mock(spec=ort.InferenceSession), {}, cache_size=0)
+
+    with pytest.raises(RuntimeError, match="load failed"):
+        model.warmup_image()
+    model.warmup_image()
+    assert model.vision_session is session
+    assert create_session.call_count == 2

@@ -17,6 +17,10 @@ from app.config import (
 from app.db.sqlite import init_db
 
 
+def _image_already_loaded() -> None:
+    pass
+
+
 class Encoder(NamedTuple):
     """A query encoder backend; both backends share one call shape."""
 
@@ -25,6 +29,7 @@ class Encoder(NamedTuple):
     get_text_embedding: Callable[..., Any]
     get_image_embedding: Callable[..., Any]
     manifest: dict | None = None
+    warmup_image: Callable[[], None] = _image_already_loaded
 
 
 def load_encoder(kind: str = ENCODER) -> Encoder:
@@ -40,6 +45,7 @@ def load_encoder(kind: str = ENCODER) -> Encoder:
             onnx_encoder.get_text_embedding,
             onnx_encoder.get_image_embedding,
             model.manifest,
+            model.warmup_image,
         )
     if kind == "torch":
         from app.services import embedding_service

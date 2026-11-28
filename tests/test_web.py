@@ -1,4 +1,6 @@
 from io import BytesIO
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event
 
 from PIL import Image
 from fastapi.testclient import TestClient
@@ -131,3 +133,56 @@ def test_image_search_rejects_non_image_upload(monkeypatch):
         )
 
     assert response.status_code == 415
+
+
+def test_image_warmup_waits_until_ready(monkeypatch):
+    entered = Event()
+    release = Event()
+    encoder = _fake_encoder()._replace(
+        warmup_image=lambda: (entered.set(), release.wait(timeout=5))
+    )
+    monkeypatch.setattr(web, "initialize_database", lambda: None)
+    monkeypatch.setattr(web, "load_encoder", lambda: encoder)
+    monkeypatch.setattr(web, "load_search_index", lambda: {})
+
+    with TestClient(web.app) as client, ThreadPoolExecutor(max_workers=1) as pool:
+        future = pool.submit(client.post, "/api/warmup-image")
+        try:
+            assert entered.wait(timeout=5)
+            assert not future.done()
+        finally:
+            release.set()
+        assert future.result(timeout=5).status_code == 204
+
+
+def test_image_warmup_rate_limit_expires(monkeypatch):
+    calls = []
+    encoder = _fake_encoder()._replace(warmup_image=lambda: calls.append(1))
+    monkeypatch.setattr(web, "initialize_database", lambda: None)
+    monkeypatch.setattr(web, "load_encoder", lambda: encoder)
+    monkeypatch.setattr(web, "load_search_index", lambda: {})
+    monkeypatch.setattr(web, "WARMUP_LIMIT", 2)
+
+    with TestClient(web.app) as client:
+        assert client.post("/api/warmup-image").status_code == 204
+        assert client.post("/api/warmup-image").status_code == 204
+        limited = client.post("/api/warmup-image")
+        assert limited.status_code == 429
+        assert int(limited.headers["Retry-After"]) > 0
+        assert len(calls) == 2
+        monkeypatch.setattr(web, "WARMUP_WINDOW_SECONDS", 0)
+        assert client.post("/api/warmup-image").status_code == 204
+        assert len(calls) == 3
+
+
+def test_image_warmup_surfaces_load_failure(monkeypatch):
+    def fail():
+        raise RuntimeError("model load failed")
+
+    encoder = _fake_encoder()._replace(warmup_image=fail)
+    monkeypatch.setattr(web, "initialize_database", lambda: None)
+    monkeypatch.setattr(web, "load_encoder", lambda: encoder)
+    monkeypatch.setattr(web, "load_search_index", lambda: {})
+
+    with TestClient(web.app, raise_server_exceptions=False) as client:
+        assert client.post("/api/warmup-image").status_code == 500

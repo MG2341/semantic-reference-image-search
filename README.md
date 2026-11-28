@@ -282,6 +282,16 @@ The web page provides a `Search by image` control that sends local image files
 to this endpoint. Uploaded images are resized to a maximum dimension of 2048
 pixels before embedding and must be valid image files.
 
+When the image picker is opened, the page also sends one
+`POST /api/warmup-image` request per page view. It waits for the image encoder
+to load without delaying the picker or upload. Successful warmup returns 204;
+load failures return an error, and normal image search can still try to load
+the encoder. The endpoint permits 30 requests per minute per server process;
+excess requests return 429 with `Retry-After`. This in-memory limit is shared
+by all visitors on an instance and is not a distributed rate limit. With Cloud
+Run concurrency set to 1, the warmup can occupy the only request slot, so use
+concurrency of at least 2 if users may search before warmup completes.
+
 ## Demo
 
 The original CLIP demonstration remains available:

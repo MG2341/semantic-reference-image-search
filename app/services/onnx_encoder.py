@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import threading
+import time
 from collections import OrderedDict
 from pathlib import Path
 
@@ -42,9 +43,13 @@ class OnnxModel:
     def vision_session(self) -> ort.InferenceSession:
         with self._vision_lock:
             if self._vision_session is None:
+                started = time.perf_counter()
                 self._vision_session = _create_session(self.directory / "vision_model.onnx")
-                log("vision session ready (first image search)")
+                log(f"vision session ready (loaded in {time.perf_counter() - started:.2f}s)")
             return self._vision_session
+
+    def warmup_image(self) -> None:
+        _ = self.vision_session
 
     def cached(self, text: str) -> NDArray[np.float32] | None:
         with self._cache_lock:

@@ -6,16 +6,16 @@ Model `openai/clip-vit-base-patch32@main`, 204 text queries, 20 synthetic images
 
 | Encoder | Cosine mean | Cosine min | Top-10 overlap (mean) | Identical top-10 | Median ms | Mean ms |
 |---|---|---|---|---|---|---|
-| PyTorch (reference) | 1.000000 | 1.000000 | 10.00 / 10 | 204 / 204 | 21.3 | 22.7 |
-| ONNX float32 | 1.000000 | 1.000000 | 10.00 / 10 | 204 / 204 | 14.7 | 16.8 |
-| ONNX int8 | 0.898872 | 0.597163 | 3.60 / 10 | 0 / 204 | 6.2 | 7.3 |
+| PyTorch (reference) | 1.000000 | 1.000000 | 10.00 / 10 | 204 / 204 | 17.7 | 18.3 |
+| ONNX float32 | 1.000000 | 1.000000 | 10.00 / 10 | 204 / 204 | 11.3 | 11.8 |
+| ONNX int8 | 0.898872 | 0.597163 | 3.60 / 10 | 0 / 204 | 4.2 | 4.5 |
 
 ## Image tower
 
 | Encoder | Cosine mean | Cosine min | Top-10 overlap (mean) | Identical top-10 | Median ms | Mean ms |
 |---|---|---|---|---|---|---|
-| ONNX float32 image tower | 1.000000 | 1.000000 | 10.00 / 10 | 20 / 20 | 49.2 | 94.2 |
-| PyTorch image tower (latency only) | | | | | 73.1 | 81.8 |
+| ONNX float32 image tower | 1.000000 | 1.000000 | 10.00 / 10 | 20 / 20 | 42.3 | 77.6 |
+| PyTorch image tower (latency only) | | | | | 59.0 | 62.6 |
 
 ## int8
 
