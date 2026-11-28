@@ -292,14 +292,6 @@ by all visitors on an instance and is not a distributed rate limit. With Cloud
 Run concurrency set to 1, the warmup can occupy the only request slot, so use
 concurrency of at least 2 if users may search before warmup completes.
 
-## Demo
-
-The original CLIP demonstration remains available:
-
-```powershell
-python main.py
-```
-
 ## Architecture
 
 ```text
