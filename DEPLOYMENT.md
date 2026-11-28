@@ -1,18 +1,24 @@
 # Deployment Guide: Google Cloud Run
 
-The container includes a precomputed NumPy matrix, its image IDs, and a
-metadata-only SQLite database, and the CLIP model and processor files. Each
+The container includes a precomputed NumPy matrix, its image IDs, a
+metadata-only SQLite database, and the CLIP text and image encoders exported to
+ONNX (run with ONNX Runtime; the image has no PyTorch or Transformers). Each
 instance loads them before serving requests. Searches rank the matrix and
 fetch details only for matching IDs. Neither the full database nor CLIP files
 are downloaded at startup.
 
+You build the image locally: the ONNX files and the search snapshot are
+git-ignored and are copied into the image at build time.
+
 ## Prerequisites
 
-- A Google Cloud project with billing enabled, and the Google Cloud CLI.
+- A Google Cloud project with billing enabled.
+- Docker Desktop (to build the image locally) and the Google Cloud CLI.
 - Windows PowerShell, running in the repository root. Use `gcloud.cmd` below
   to avoid PowerShell's script execution-policy restriction.
 - The original full database at `data\reference_images.db` and the project's
-  Python dependencies installed in `.venv`. The full database is not stored
+  development dependencies installed in `.venv`
+  (`pip install -r requirements-dev.txt`). The full database is not stored
   in Git; restore it from your backup or Cloud Storage if needed.
 
 ## Prepare and deploy
@@ -23,15 +29,26 @@ gcloud.cmd projects list
 $PROJECT_ID = "your-project-id"
 $REGION = "us-central1"
 gcloud.cmd config set project $PROJECT_ID
-gcloud.cmd services enable run.googleapis.com cloudbuild.googleapis.com artifactregistry.googleapis.com --project $PROJECT_ID
+gcloud.cmd services enable run.googleapis.com artifactregistry.googleapis.com --project $PROJECT_ID
+gcloud.cmd auth configure-docker "$REGION-docker.pkg.dev"
 
 # Read the full database locally; generate both files from one consistent snapshot.
 .\.venv\Scripts\python.exe prepare_search_snapshot.py --database .\data\reference_images.db
 if ($LASTEXITCODE -ne 0) { throw "Snapshot generation failed; do not deploy." }
 
-# The snapshot is uploaded as build source, but remains excluded from Git.
+# Export the ONNX encoders for the same model and revision, then check them.
+.\.venv\Scripts\python.exe scripts\export_onnx.py
+if ($LASTEXITCODE -ne 0) { throw "ONNX export failed; do not deploy." }
+.\.venv\Scripts\python.exe scripts\compare_encoders.py
+if ($LASTEXITCODE -ne 0) { throw "ONNX results differ from PyTorch; do not deploy." }
+
+# Build locally and push. Create the Artifact Registry repository first if needed.
+$IMAGE = "$REGION-docker.pkg.dev/$PROJECT_ID/cloud-run-source-deploy/semantic-reference-image-search:latest"
+docker build -t $IMAGE .
+docker push $IMAGE
+
 gcloud.cmd run deploy semantic-reference-image-search `
-    --source . `
+    --image $IMAGE `
     --project $PROJECT_ID `
     --region $REGION `
     --allow-unauthenticated `
@@ -39,36 +56,30 @@ gcloud.cmd run deploy semantic-reference-image-search `
     --memory 4Gi `
     --concurrency 1 `
     --max-instances 1 `
-    --set-env-vars "SEARCH_SNAPSHOT_DIR=/app/search_snapshot,CLIP_MODEL_NAME=openai/clip-vit-base-patch32,CLIP_MODEL_REVISION=main"
+    --set-env-vars "ENCODER=onnx,SEARCH_SNAPSHOT_DIR=/app/search_snapshot,CLIP_MODEL_NAME=openai/clip-vit-base-patch32,CLIP_MODEL_REVISION=main"
 ```
 
 Replace the project placeholder with your actual project ID. If service
 activation reports `UREQ_PROJECT_BILLING_NOT_FOUND`, link an active billing
 account using [Google's billing instructions](https://cloud.google.com/billing/docs/how-to/modify-project).
-When prompted to create the `cloud-run-source-deploy` Artifact Registry
-repository, confirm if appropriate. `--set-env-vars` replaces the service's
-environment variables; include any additional ones you need.
+`--set-env-vars` replaces the service's environment variables; include any
+additional ones you need.
 
-The `.gcloudignore` deliberately includes `search_snapshot`, while excluding
-the full database and secrets. Docker requires this directory to exist before
-building. Cloud Build uploads the snapshot to its source storage and includes
-it in the image; treat the metadata as accessible to anyone with access to
-the build source or image. Do not commit the generated files.
+The generated `search_snapshot` and `onnx_model` folders are git-ignored and
+must exist before `docker build`. Treat the metadata in the image as
+accessible to anyone with access to the image. Do not commit the generated
+files.
 
 The snapshot records the model name and revision and checksums for both
 files. Startup fails if they do not match the configured model or are
-missing or damaged. The Docker build downloads the default CLIP model and
-processor and checks that they load offline. Runtime uses the packaged cache
-with `HF_HUB_OFFLINE=1`; it fails rather than downloading a different model.
-Use the same `CLIP_MODEL_NAME` and `CLIP_MODEL_REVISION` for snapshot
-generation, image build, and runtime. `main` is a mutable model revision;
-pin a specific revision for reproducible results.
-
-The source deployment command above builds the default model and revision.
-For a different model or pinned revision, build an image with Docker build
-arguments `CLIP_MODEL_NAME` and `CLIP_MODEL_REVISION`, push that image, and
-deploy it with matching runtime environment variables and a matching
-snapshot. Merely changing the runtime variables cannot package new files.
+missing or damaged. Startup also fails if the model recorded in the ONNX
+manifest differs from the one in the snapshot manifest or from
+`CLIP_MODEL_NAME` and `CLIP_MODEL_REVISION`. Use the same values for snapshot
+generation, ONNX export, and runtime. `main` is a mutable model revision; pin
+a specific revision for reproducible results (pass `--model-revision` to the
+export script and set `CLIP_MODEL_REVISION` when generating the snapshot).
+The image loads the text encoder at startup and the image encoder on the first
+photo search.
 
 If upgrading an existing deployment, the Docker image selects snapshot mode
 even if old `GCS_DATABASE_BUCKET`, `GCS_DATABASE_OBJECT`, or `SQLITE_DB_PATH`
@@ -89,10 +100,12 @@ gcloud.cmd run services logs read semantic-reference-image-search `
     --project $PROJECT_ID --region $REGION --limit 50
 ```
 
-Image transfer, loading the matrix, and loading CLIP can still
-affect cold starts. Measure the new revision rather than assuming a speedup.
-Packaging CLIP increases build time and image size and can increase image
-storage and transfer costs.
+Image transfer, loading the matrix, and loading the ONNX encoder can still
+affect cold starts; the container logs `[startup …s]` lines (libraries
+imported, tokenizer loaded, onnx session ready, data loaded) to show where
+time goes. Measure the new revision rather than assuming a speedup.
+The image is larger than a code-only image because it packages the ONNX model,
+which can increase image storage and transfer costs.
 The packaged snapshot is read-only application data; updates to your original
 database do not automatically update running instances.
 
@@ -112,9 +125,8 @@ not the source used by the running snapshot-mode service.
 - For a startup failure, check revision logs. A checksum or model mismatch
   means you should regenerate the complete snapshot with the intended model
   settings and redeploy. Do not mix files from different generations.
-- If CLIP is missing from the image or does not match the configured model,
-  rebuild with the correct model and revision. Offline mode prevents a
-  runtime download from masking the mismatch.
+- If the ONNX model is missing from the image or does not match the configured
+  model, re-export it with the correct model and revision, rebuild, and push.
 - Increase memory if logs indicate an out-of-memory error. The matrix and
   model consume memory per instance.
 - Cloud Run, Cloud Build, Artifact Registry, source storage, and network

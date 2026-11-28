@@ -1,14 +1,10 @@
 FROM python:3.12-slim
 
-ARG CLIP_MODEL_NAME=openai/clip-vit-base-patch32
-ARG CLIP_MODEL_REVISION=main
-
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    SEARCH_SNAPSHOT_DIR=/app/search_snapshot \
-    HF_HOME=/opt/huggingface \
-    CLIP_MODEL_NAME=${CLIP_MODEL_NAME} \
-    CLIP_MODEL_REVISION=${CLIP_MODEL_REVISION}
+    ENCODER=onnx \
+    ONNX_MODEL_DIR=/app/onnx_model \
+    SEARCH_SNAPSHOT_DIR=/app/search_snapshot
 
 WORKDIR /app
 
@@ -16,17 +12,18 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends libgomp1 \
     && rm -rf /var/lib/apt/lists/*
 
+# Server dependencies only: no torch or transformers.
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-RUN python -c "import os; from transformers import CLIPModel, CLIPProcessor; name = os.environ['CLIP_MODEL_NAME']; revision = os.environ['CLIP_MODEL_REVISION']; CLIPModel.from_pretrained(name, revision=revision); CLIPProcessor.from_pretrained(name, revision=revision)"
-RUN HF_HUB_OFFLINE=1 python -c "import os; from transformers import CLIPModel, CLIPProcessor; name = os.environ['CLIP_MODEL_NAME']; revision = os.environ['CLIP_MODEL_REVISION']; CLIPModel.from_pretrained(name, revision=revision); CLIPProcessor.from_pretrained(name, revision=revision)"
-ENV HF_HUB_OFFLINE=1
+# Git-ignored files, created locally by scripts/export_onnx.py and
+# prepare_search_snapshot.py before `docker build`.
+COPY onnx_model/text_model.onnx onnx_model/vision_model.onnx onnx_model/tokenizer.json onnx_model/preprocessor_config.json onnx_model/manifest.json ./onnx_model/
+COPY search_snapshot ./search_snapshot
 
 COPY app ./app
 COPY web.py index.html ./
-COPY search_snapshot ./search_snapshot
 
 EXPOSE 8080
 
-CMD ["sh", "-c", "uvicorn web:app --host 0.0.0.0 --port ${PORT:-8080}"]
+CMD ["sh", "-c", "uvicorn web:app --host 0.0.0.0 --port ${PORT:-8080} --workers 1"]

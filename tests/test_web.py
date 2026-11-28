@@ -1,9 +1,12 @@
 from io import BytesIO
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event
 
 from PIL import Image
 from fastapi.testclient import TestClient
 
 import web
+from app.bootstrap import Encoder
 from app.web_search import SearchMatch
 
 
@@ -14,6 +17,10 @@ class _Embedding:
 
     def tolist(self):
         return [1.0, 0.0]
+
+
+def _fake_encoder():
+    return Encoder("model", "processor", lambda *args: _Embedding(), lambda *args: _Embedding())
 
 
 def test_search_endpoint_loads_resources_at_startup(monkeypatch):
@@ -46,9 +53,9 @@ def test_search_endpoint_loads_resources_at_startup(monkeypatch):
 
     monkeypatch.setattr(web, "initialize_database", lambda: None)
 
-    def load_model():
+    def load_encoder():
         calls["model"] += 1
-        return "model", "processor"
+        return _fake_encoder()
 
     def load_index():
         calls["index"] += 1
@@ -61,11 +68,9 @@ def test_search_endpoint_loads_resources_at_startup(monkeypatch):
         calls["search"] += 1
         return [match]
 
-    monkeypatch.setattr(web, "load_clip_model", load_model)
+    monkeypatch.setattr(web, "load_encoder", load_encoder)
     monkeypatch.setattr(web, "load_search_index", load_index)
     monkeypatch.setattr(web, "search_index", search_index)
-    monkeypatch.setattr(web, "get_text_embedding", lambda *args: _Embedding())
-    monkeypatch.setattr(web, "get_image_embedding", lambda *args: _Embedding())
 
     image_bytes = BytesIO()
     Image.new("RGB", (1, 1), color="white").save(image_bytes, format="PNG")
@@ -118,10 +123,8 @@ def test_search_endpoint_loads_resources_at_startup(monkeypatch):
 
 def test_image_search_rejects_non_image_upload(monkeypatch):
     monkeypatch.setattr(web, "initialize_database", lambda: None)
-    monkeypatch.setattr(web, "load_clip_model", lambda: ("model", "processor"))
+    monkeypatch.setattr(web, "load_encoder", _fake_encoder)
     monkeypatch.setattr(web, "load_search_index", lambda: {})
-    monkeypatch.setattr(web, "get_text_embedding", lambda *args: _Embedding())
-    monkeypatch.setattr(web, "get_image_embedding", lambda *args: _Embedding())
 
     with TestClient(web.app) as client:
         response = client.post(
@@ -130,3 +133,56 @@ def test_image_search_rejects_non_image_upload(monkeypatch):
         )
 
     assert response.status_code == 415
+
+
+def test_image_warmup_waits_until_ready(monkeypatch):
+    entered = Event()
+    release = Event()
+    encoder = _fake_encoder()._replace(
+        warmup_image=lambda: (entered.set(), release.wait(timeout=5))
+    )
+    monkeypatch.setattr(web, "initialize_database", lambda: None)
+    monkeypatch.setattr(web, "load_encoder", lambda: encoder)
+    monkeypatch.setattr(web, "load_search_index", lambda: {})
+
+    with TestClient(web.app) as client, ThreadPoolExecutor(max_workers=1) as pool:
+        future = pool.submit(client.post, "/api/warmup-image")
+        try:
+            assert entered.wait(timeout=5)
+            assert not future.done()
+        finally:
+            release.set()
+        assert future.result(timeout=5).status_code == 204
+
+
+def test_image_warmup_rate_limit_expires(monkeypatch):
+    calls = []
+    encoder = _fake_encoder()._replace(warmup_image=lambda: calls.append(1))
+    monkeypatch.setattr(web, "initialize_database", lambda: None)
+    monkeypatch.setattr(web, "load_encoder", lambda: encoder)
+    monkeypatch.setattr(web, "load_search_index", lambda: {})
+    monkeypatch.setattr(web, "WARMUP_LIMIT", 2)
+
+    with TestClient(web.app) as client:
+        assert client.post("/api/warmup-image").status_code == 204
+        assert client.post("/api/warmup-image").status_code == 204
+        limited = client.post("/api/warmup-image")
+        assert limited.status_code == 429
+        assert int(limited.headers["Retry-After"]) > 0
+        assert len(calls) == 2
+        monkeypatch.setattr(web, "WARMUP_WINDOW_SECONDS", 0)
+        assert client.post("/api/warmup-image").status_code == 204
+        assert len(calls) == 3
+
+
+def test_image_warmup_surfaces_load_failure(monkeypatch):
+    def fail():
+        raise RuntimeError("model load failed")
+
+    encoder = _fake_encoder()._replace(warmup_image=fail)
+    monkeypatch.setattr(web, "initialize_database", lambda: None)
+    monkeypatch.setattr(web, "load_encoder", lambda: encoder)
+    monkeypatch.setattr(web, "load_search_index", lambda: {})
+
+    with TestClient(web.app, raise_server_exceptions=False) as client:
+        assert client.post("/api/warmup-image").status_code == 500

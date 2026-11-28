@@ -116,6 +116,16 @@
       display: none;
     }
 
+    .image-warmup {
+      color: #d7c6b3;
+      font-size: .9rem;
+      margin: -.4rem 0 1rem;
+    }
+
+    .image-warmup:empty {
+      display: none;
+    }
+
     .selected-file img {
       display: block;
       width: auto;
@@ -217,13 +227,14 @@
   <main>
     <header>
       <h1>Find a visual reference.</h1>
-      <p>Search the Metropolitan Museum of Art collection by describing the image you have in mind.</p>
+      <p>Search the painting you are looking for by describing the image you have in mind, or by uploading an existing image.</p>
       <form id="search-form">
         <input class="search-control" id="query" name="query" type="search" placeholder="Describe an image..." autocomplete="off">
         <button class="search-control image-picker" id="image-search-button" type="button">Choose image</button>
         <input id="image-input" type="file" accept="image/*" hidden>
         <button class="search-control" type="submit">Search</button>
       </form>
+      <div id="image-warmup" class="image-warmup" role="status" aria-live="polite"></div>
       <div id="selected-file" class="selected-file" aria-live="polite"></div>
       <div class="examples" aria-label="Example searches">
         <span>Try:</span>
@@ -241,11 +252,28 @@
     const queryInput = document.querySelector("#query");
     const imageSearchButton = document.querySelector("#image-search-button");
     const imageInput = document.querySelector("#image-input");
+    const imageWarmup = document.querySelector("#image-warmup");
     const selectedFile = document.querySelector("#selected-file");
     const status = document.querySelector("#status");
     const results = document.querySelector("#results");
     let selectedImage = null;
     let selectedImageUrl = null;
+    let imageWarmupStarted = false;
+
+    function warmupImageSearch() {
+      if (imageWarmupStarted) return;
+      imageWarmupStarted = true;
+      imageWarmup.textContent = "Preparing image search...";
+      fetch("/api/warmup-image", { method: "POST" })
+        .then((response) => {
+          if (!response.ok) throw new Error("Image search warmup failed");
+          imageWarmup.textContent = "";
+        })
+        .catch((error) => {
+          console.error("Image search warmup failed:", error);
+          imageWarmup.textContent = "Image search could not be prepared; it will load when you search.";
+        });
+    }
 
     function clearSelectedImage() {
       selectedImage = null;
@@ -361,7 +389,11 @@
       }
     });
 
-    imageSearchButton.addEventListener("click", () => imageInput.click());
+    imageSearchButton.addEventListener("click", () => {
+      warmupImageSearch();
+      imageInput.click();
+    });
+    imageInput.addEventListener("click", warmupImageSearch);
     imageInput.addEventListener("change", () => {
       const [file] = imageInput.files;
       if (file) {
