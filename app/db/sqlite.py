@@ -7,15 +7,7 @@ from collections.abc import Sequence
 from contextlib import closing
 
 from app.config import MODEL_NAME, MODEL_REVISION, SQLITE_DB_PATH
-from app.domain.models import (
-    DEFAULT_SOURCE_INSTITUTION,
-    SearchResult,
-)
-from app.services.search_service import (
-    embedding_norm,
-    normalize_embedding,
-    normalized_dot_product,
-)
+from app.domain.models import DEFAULT_SOURCE_INSTITUTION
 
 DB_PATH = SQLITE_DB_PATH
 DEFAULT_SOURCE_TYPE = "unknown"
@@ -503,56 +495,3 @@ def update_image_metadata(
             ),
         )
         conn.commit()
-
-
-def search_embeddings(
-    query_embedding: Sequence[float],
-    top_k: int,
-    source_types: Sequence[str] | None = None,
-    model_name: str = MODEL_NAME,
-    model_revision: str = MODEL_REVISION,
-) -> list[SearchResult]:
-    if top_k < 1:
-        raise ValueError("top_k must be at least 1")
-
-    query = normalize_embedding(query_embedding, "query_embedding")
-
-    with closing(get_connection()) as conn:
-        rows = conn.execute(
-            """
-            SELECT images.image_url, images.title, images.source_type,
-                   embeddings.dimensions, embeddings.vector
-            FROM images
-            JOIN embeddings ON embeddings.image_id = images.id
-            WHERE embeddings.model_name = ?
-              AND embeddings.model_revision = ?
-            """,
-            (model_name, model_revision),
-        ).fetchall()
-
-    allowed_types = set(source_types) if source_types else None
-    results: list[SearchResult] = []
-    for row in rows:
-        if allowed_types is not None and row["source_type"] not in allowed_types:
-            continue
-        if row["dimensions"] != len(query):
-            raise ValueError(
-                f"Embedding dimension mismatch for {row['image_url']}: "
-                f"expected {len(query)}, got {row['dimensions']}"
-            )
-        embedding = json.loads(row["vector"])
-        if embedding_norm(embedding) == 0:
-            continue
-        normalized_embedding = normalize_embedding(embedding, "document_embedding")
-        score = normalized_dot_product(query, normalized_embedding)
-        results.append(
-            SearchResult(
-                image_url=row["image_url"],
-                title=row["title"],
-                source_type=row["source_type"],
-                score=score,
-            )
-        )
-
-    results.sort(key=lambda result: result.score, reverse=True)
-    return results[:top_k]

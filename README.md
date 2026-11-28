@@ -200,14 +200,8 @@ are deduplicated by the ingestion service, so rerunning the command is safe.
 
 ## Search
 
-```powershell
-python search.py "a red flower in a garden" --top-k 5
-python search.py "a dramatic scene" `
-    --source-type movie_screencap --source-type master_artwork
-```
-
-Source types are assigned during ingestion and are never inferred from CLIP.
-Repeated source-type flags are combined with OR logic.
+Search runs through the web app (see [Web API](#web-api)). Source types are
+assigned during ingestion and are never inferred from CLIP.
 
 ## Database for deployment
 
@@ -299,9 +293,6 @@ API adapter -> ImageRecord -> ingestion service -> CLIP embedding
                                       |                  |
                                       v                  v
                               duplicate URL check   SQLite repository
-                                                         |
-                                                         v
-                                                   filtered search
 ```
 
 SQLite separates image metadata from embeddings. Embeddings are tagged with

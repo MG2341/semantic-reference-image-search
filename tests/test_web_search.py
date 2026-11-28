@@ -24,13 +24,12 @@ def test_numpy_search_matches_existing_search_and_loads_snapshot(search_database
             embedding=vector,
         )
     index = load_search_index()
-    expected = sqlite.search_embeddings([1.0, 0.2], 3)
     actual = search_index([1.0, 0.2], 3, index)
-    assert [match.title for match in actual] == [match.title for match in expected]
-    assert [match.score for match in actual] == pytest.approx(
-        [match.score for match in expected], abs=1e-6
-    )
+    # Hand-computed cosine scores: the query [1, 0.2] has length sqrt(1.04).
     assert [match.title for match in actual] == ["close", "tie", "far"]
+    assert [match.score for match in actual] == pytest.approx(
+        [1 / 1.04**0.5, 1 / 1.04**0.5, 0.2 / 1.04**0.5], abs=1e-6
+    )
 
     sqlite.insert_embedding(
         url="https://example.com/new", label="new", embedding=[1.0, 0.0]
