@@ -1,5 +1,10 @@
 # Code map
 
+New to the project? Start with [Start here](./START_HERE.md) for a suggested
+reading order, glossary, and explanation of golden searches. This file is a
+reference for the current source tree; the
+[architecture review](./ARCHITECTURE_REVIEW.md) is a historical audit.
+
 This map covers the repository's Python and HTML source files, including tests.
 An **embedding** is a list of numbers representing the meaning of text or an
 image; the search compares these lists to find similar images.
@@ -68,7 +73,7 @@ image; the search compares these lists to find similar images.
 - [tests/test_met_scraper.py](../tests/test_met_scraper.py) checks the Met adapter in `app/scraping/met.py`.
 - [tests/test_onnx_encoder.py](../tests/test_onnx_encoder.py) checks `app/services/onnx_encoder.py` and the model-matching check in `app/search_snapshot.py`.
 - [tests/test_scrape_entrypoint.py](../tests/test_scrape_entrypoint.py) checks command behavior in `scrape.py` and `met_scrape.py`.
-- [tests/test_search_invariants.py](../tests/test_search_invariants.py) checks the in-memory index (shape, types, unit length), that search returns `k` best-first results, and that snapshot IDs match metadata rows, including the real deployed snapshot when present.
+- [tests/test_search_invariants.py](../tests/test_search_invariants.py) checks the in-memory index (shape, types, unit length), that search returns `k` best-first results, and that snapshot IDs match metadata rows, including the local snapshot when present. Its presence does not prove it is deployed.
 - [tests/test_search_service.py](../tests/test_search_service.py) checks normalization in `app/services/search_service.py`.
 - [tests/test_web.py](../tests/test_web.py) checks the routes in `web.py` with a substitute encoder from `app/bootstrap.py`.
 - [tests/test_web_search.py](../tests/test_web_search.py) checks `app/web_search.py` and `app/search_snapshot.py` against the database code in `app/db/sqlite.py`.
