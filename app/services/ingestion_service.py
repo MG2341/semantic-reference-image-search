@@ -55,6 +55,11 @@ def process_images(
             saved = save_image_record_embedding(image, embedding[0].tolist())
             if saved:
                 saved_count += 1
+                if saved_count % 100 == 0:
+                    print(
+                        f"Saved {saved_count} image embeddings so far.",
+                        flush=True,
+                    )
         except (OSError, ValueError, requests.RequestException) as error:
             print(f"Skipping {image.image_url}: {error}", flush=True)
         finally:
