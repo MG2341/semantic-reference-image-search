@@ -199,6 +199,41 @@ python cleveland_scrape.py --all --start-index 17461 --batch-size 1000 --delay 0
 The API is paginated in batches of at most 1000 records. Existing image URLs
 are deduplicated by the ingestion service, so rerunning the command is safe.
 
+## Whitney Museum of American Art ingestion
+
+The Whitney adapter uses the museum's documented API endpoint
+`https://whitney.org/api/artworks` and stores artwork image URLs, metadata,
+source page URLs, and CLIP embeddings through the same ingestion pipeline as
+the other adapters.
+
+Verify a small sample without downloading images or changing the database:
+
+```powershell
+python whitney_scrape.py --max-images 5 --dry-run
+```
+
+Then run a small import:
+
+```powershell
+python whitney_scrape.py --max-images 20 --delay 1
+```
+
+To walk the complete Whitney listing:
+
+```powershell
+python whitney_scrape.py --all --delay 1
+```
+
+To resume an interrupted full run from persisted page progress:
+
+```powershell
+python whitney_scrape.py --all --resume --delay 1
+```
+
+Use `--max-pages` to bound a run while testing or to process the full catalog
+in chunks. Existing image URLs are deduplicated by the ingestion service, so
+rerunning the command is safe.
+
 ## Search
 
 Search runs through the web app (see [Web API](#web-api)). Source types are

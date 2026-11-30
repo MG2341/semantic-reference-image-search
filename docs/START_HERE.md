@@ -105,8 +105,9 @@ comfortable uploading.
 
 These are **preparation steps**, not steps that happen for each visitor:
 
-1. [met_scrape.py](../met_scrape.py) and
-   [cleveland_scrape.py](../cleveland_scrape.py) use their respective museum
+1. [met_scrape.py](../met_scrape.py),
+   [cleveland_scrape.py](../cleveland_scrape.py), and
+   [whitney_scrape.py](../whitney_scrape.py) use their respective museum
    API adapters under [app/scraping](../app/scraping). A generic API entry
    point also exists in [scrape.py](../scrape.py).
 2. [ingestion_service.py](../app/services/ingestion_service.py) skips known

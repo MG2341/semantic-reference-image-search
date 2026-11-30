@@ -1,5 +1,6 @@
 import met_scrape
 import scrape
+import whitney_scrape
 
 
 def test_scrape_api_passes_pagination_options(monkeypatch):
@@ -66,3 +67,36 @@ def test_met_all_uses_max_images_for_results_and_batch_size_for_scan(
 
     assert observed["max_images"] == 3
     assert observed["object_batch_size"] == 7
+
+
+def test_whitney_all_resume_uses_saved_start_page(monkeypatch):
+    observed = {}
+
+    monkeypatch.setattr(whitney_scrape, "initialize_database", lambda: None)
+    monkeypatch.setattr(
+        whitney_scrape,
+        "get_scrape_progress",
+        lambda source: 12,
+    )
+
+    class _Discovery:
+        images = []
+        pages_fetched = 0
+        next_page_url = None
+
+    monkeypatch.setattr(
+        whitney_scrape,
+        "discover_whitney_images",
+        lambda **kwargs: observed.update(kwargs) or _Discovery(),
+    )
+    monkeypatch.setattr(whitney_scrape, "process_images", lambda images, delay: 0)
+    monkeypatch.setattr(
+        whitney_scrape, "set_scrape_progress", lambda source, page: None
+    )
+    monkeypatch.setattr("sys.argv", ["whitney_scrape.py", "--all", "--resume"])
+
+    whitney_scrape.main()
+
+    assert observed["start_page"] == 12
+    assert observed["all_records"] is True
+    assert observed["max_images"] is None
