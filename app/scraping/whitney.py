@@ -95,6 +95,11 @@ def discover_whitney_images(
                 continue
             seen_urls.add(image_url)
             images.append(ScrapedImage(source_type="master_artwork", **metadata))
+            if len(images) % 1000 == 0:
+                print(
+                    f"Discovered {len(images)} Whitney image records so far...",
+                    flush=True,
+                )
             if max_images is not None and len(images) >= max_images:
                 return WhitneyDiscoveryResult(
                     images=images,
