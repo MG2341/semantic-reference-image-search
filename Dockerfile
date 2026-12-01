@@ -16,8 +16,7 @@ RUN apt-get update \
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-# Git-ignored files, created locally by scripts/export_onnx.py and
-# prepare_search_snapshot.py before `docker build`.
+# Git-ignored files, generated locally or downloaded by the deployment workflow.
 COPY onnx_model/text_model.onnx onnx_model/vision_model.onnx onnx_model/tokenizer.json onnx_model/preprocessor_config.json onnx_model/manifest.json ./onnx_model/
 COPY search_snapshot ./search_snapshot
 

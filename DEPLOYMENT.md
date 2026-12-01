@@ -7,8 +7,69 @@ instance loads them before serving requests. Searches rank the matrix and
 fetch details only for matching IDs. Neither the full database nor CLIP files
 are downloaded at startup.
 
-You build the image locally: the ONNX files and the search snapshot are
-git-ignored and are copied into the image at build time.
+The ONNX files and search snapshot are git-ignored and must be supplied at
+build time. You can build locally as described below, or use the manual
+GitHub Actions workflow described in [Deploy from GitHub](#deploy-from-github).
+
+## Deploy from GitHub
+
+The manual workflow checks out the selected commit on `main`, downloads a
+versioned model and snapshot bundle from Cloud Storage, builds an image,
+tests text and image searches inside that image, and deploys it to the existing
+Cloud Run service. It does not rebuild or update the full database. Running it
+changes the live website and may incur GitHub Actions and Google Cloud charges.
+
+The workflow must first be merged into GitHub's default branch before it can
+be run manually. Only `main` can deploy; a push alone does not deploy.
+Google Cloud Workload Identity Federation has been configured for this
+repository and the deployment service account named in
+`.github/workflows/deploy-cloud-run.yml`. Trust is restricted to this
+repository's numeric ID, `refs/heads/main`, and the `workflow_dispatch`
+event. The deployment identity can read only the deployment-asset prefix,
+write to the image repository, deploy the existing Cloud Run service, and
+act as its runtime service account. Do not create or commit service account
+keys. A different project requires equivalent identity and permissions.
+
+The initial uploaded version is `20261201-74351-ca693a8`. It contains a
+snapshot of 74,351 image records generated from the local database on
+December 1, 2026. Deploying it will change the live dataset. Use this version
+in the manual workflow to deploy that snapshot; uploading it again is not
+necessary.
+
+Publish a matching ONNX model and search snapshot to a **new**, unique version
+in the existing bucket. First generate them using the commands below if needed;
+generating a snapshot from a newer full database changes the dataset that will
+be deployed. Check that the generated files are the ones you intend to publish.
+Then run from the repository root in PowerShell:
+
+```powershell
+$VERSION = "replace-with-a-unique-version"
+if ($VERSION -notmatch '^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$') {
+    throw "Invalid asset version"
+}
+$BASE = "gs://your-semantic-search-db-1735067467/deployment-assets/$VERSION"
+foreach ($file in @("text_model.onnx", "vision_model.onnx", "tokenizer.json", "preprocessor_config.json", "manifest.json")) {
+    gcloud.cmd storage cp --if-generation-match=0 ".\onnx_model\$file" "$BASE/onnx_model/$file"
+    if ($LASTEXITCODE -ne 0) { throw "Model upload failed; use a new version on retry." }
+}
+foreach ($file in @("index.npz", "metadata.sqlite3", "manifest.json")) {
+    gcloud.cmd storage cp --if-generation-match=0 ".\search_snapshot\$file" "$BASE/search_snapshot/$file"
+    if ($LASTEXITCODE -ne 0) { throw "Snapshot upload failed; use a new version on retry." }
+}
+```
+
+The generation precondition prevents these commands from overwriting an
+existing object. Do not reuse or manually modify a published version: publish
+a new version for every update. An interrupted upload may leave an incomplete
+version; use a new version when retrying. The workflow checks both manifests,
+the model checksums, and both search paths before deployment.
+
+On GitHub, open **Actions > Deploy Cloud Run > Run workflow**, select `main`,
+and enter the version used above. Check the run's logs for success. Google
+Cloud authentication uses short-lived credentials; no database, model, or
+service-account key is committed to GitHub. The workflow uses the existing
+Cloud Run configuration, including its model name and revision; these must
+match the published manifests.
 
 ## Prerequisites
 

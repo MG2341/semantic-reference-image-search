@@ -1,0 +1,127 @@
+name: Deploy Cloud Run
+
+on:
+  workflow_dispatch:
+    inputs:
+      asset_version:
+        description: Versioned deployment-assets folder in Cloud Storage
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: cloud-run-production-deploy
+  cancel-in-progress: false
+
+env:
+  PROJECT_ID: semantic-image-search-515913
+  REGION: us-central1
+  SERVICE: semantic-reference-image-search
+  ASSET_BUCKET: your-semantic-search-db-1735067467
+  WIF_PROVIDER: projects/257997461537/locations/global/workloadIdentityPools/github-deploy/providers/github
+  DEPLOY_ACCOUNT: github-deploy@semantic-image-search-515913.iam.gserviceaccount.com
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Require the main branch
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "Deployments are restricted to the main branch." >&2
+          exit 1
+
+      - name: Check out the selected commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Check the asset version
+        env:
+          ASSET_VERSION: ${{ inputs.asset_version }}
+        run: |
+          if [[ ! "$ASSET_VERSION" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$ ]]; then
+            echo "Invalid asset version: use 1-64 letters, digits, dots, dashes or underscores." >&2
+            exit 1
+          fi
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        with:
+          project_id: ${{ env.PROJECT_ID }}
+          workload_identity_provider: ${{ env.WIF_PROVIDER }}
+          service_account: ${{ env.DEPLOY_ACCOUNT }}
+
+      - name: Set up gcloud
+        uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3
+
+      - name: Download the versioned deployment assets
+        env:
+          ASSET_VERSION: ${{ inputs.asset_version }}
+        run: |
+          set -euo pipefail
+          base="gs://${ASSET_BUCKET}/deployment-assets/${ASSET_VERSION}"
+          mkdir -p onnx_model search_snapshot
+          for file in text_model.onnx vision_model.onnx tokenizer.json preprocessor_config.json manifest.json; do
+            gcloud storage cp "${base}/onnx_model/${file}" "onnx_model/${file}"
+          done
+          for file in index.npz metadata.sqlite3 manifest.json; do
+            gcloud storage cp "${base}/search_snapshot/${file}" "search_snapshot/${file}"
+          done
+
+      - name: Build and verify the image
+        run: |
+          set -euo pipefail
+          image="${REGION}-docker.pkg.dev/${PROJECT_ID}/cloud-run-source-deploy/${SERVICE}:${GITHUB_SHA}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          echo "IMAGE=${image}" >> "$GITHUB_ENV"
+          docker build -t "$image" .
+          docker run --rm -i "$image" python - <<'PY'
+          import json
+          from pathlib import Path
+          from PIL import Image
+          from app.bootstrap import load_encoder
+          from app.search_snapshot import _sha256, check_model_matches_snapshot, load_snapshot
+          from app.web_search import search_index
+
+          model_dir = Path("/app/onnx_model")
+          snapshot_dir = Path("/app/search_snapshot")
+          manifest = json.loads((model_dir / "manifest.json").read_text(encoding="utf-8"))
+          for name in ("text_model.onnx", "vision_model.onnx", "tokenizer.json", "preprocessor_config.json"):
+              if _sha256(model_dir / name) != manifest["sha256"][name]:
+                  raise ValueError(f"Model checksum mismatch: {name}")
+          encoder = load_encoder()
+          index = load_snapshot(snapshot_dir)
+          check_model_matches_snapshot(snapshot_dir, encoder.manifest)
+          text = encoder.get_text_embedding(encoder.model, encoder.processor, "a landscape")[0]
+          image = encoder.get_image_embedding(encoder.model, encoder.processor, Image.new("RGB", (224, 224)))[0]
+          if not search_index(text.tolist(), 1, index) or not search_index(image.tolist(), 1, index):
+              raise RuntimeError("Deployment snapshot returned no search results")
+          print("Text and image searches passed.")
+          PY
+
+      - name: Refresh Google Cloud credentials
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        with:
+          project_id: ${{ env.PROJECT_ID }}
+          workload_identity_provider: ${{ env.WIF_PROVIDER }}
+          service_account: ${{ env.DEPLOY_ACCOUNT }}
+
+      - name: Push the tested image
+        run: |
+          set -euo pipefail
+          gcloud auth configure-docker "${REGION}-docker.pkg.dev" --quiet
+          docker push "$IMAGE"
+
+      - name: Refresh credentials for deployment
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        with:
+          project_id: ${{ env.PROJECT_ID }}
+          workload_identity_provider: ${{ env.WIF_PROVIDER }}
+          service_account: ${{ env.DEPLOY_ACCOUNT }}
+
+      - name: Deploy to Cloud Run
+        run: |
+          gcloud run deploy "$SERVICE" --image "$IMAGE" \
+            --project "$PROJECT_ID" --region "$REGION" --quiet

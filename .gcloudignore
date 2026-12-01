@@ -13,6 +13,7 @@ __pycache__/
 .env
 .env.*
 !.env.example
+gha-creds-*.json
 data/
 tests/
 *.db
