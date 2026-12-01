@@ -26,6 +26,29 @@ def test_loader_rejects_model_that_does_not_match_configuration(tmp_path):
         load_onnx_encoder(tmp_path, "openai/clip-vit-base-patch32", "main")
 
 
+def test_loader_defers_sessions_and_respects_text_model_override(tmp_path, monkeypatch):
+    _write_manifest(tmp_path)
+    (tmp_path / "custom.onnx").touch()
+    session = Mock(spec=ort.InferenceSession)
+    create_session = Mock(return_value=session)
+    monkeypatch.setattr(onnx_encoder, "_create_session", create_session)
+    monkeypatch.setattr(onnx_encoder, "OnnxProcessor", lambda directory: object())
+
+    model, _ = load_onnx_encoder(
+        tmp_path, "openai/clip-vit-base-patch32", "main", text_model="custom.onnx"
+    )
+    create_session.assert_not_called()
+    model.warmup_text()
+    create_session.assert_called_once_with(tmp_path / "custom.onnx")
+
+
+def test_loader_rejects_missing_text_model(tmp_path, monkeypatch):
+    _write_manifest(tmp_path)
+    monkeypatch.setattr(onnx_encoder, "OnnxProcessor", lambda directory: object())
+    with pytest.raises(FileNotFoundError, match="text_model.onnx"):
+        load_onnx_encoder(tmp_path, "openai/clip-vit-base-patch32", "main")
+
+
 def test_encoder_manifest_must_match_snapshot_manifest(tmp_path):
     _write_manifest(tmp_path, revision="abc")
 
@@ -52,7 +75,7 @@ def test_preprocess_image_resizes_crops_and_normalizes():
     np.testing.assert_allclose(pixels[2], 2.0)
 
 
-def test_text_embedding_is_normalized_and_cached(tmp_path):
+def test_text_embedding_is_normalized_and_cached(tmp_path, monkeypatch):
     class Tokenizer:
         def encode(self, text):
             return type("Encoding", (), {"ids": [49406, 1, 49407]})()
@@ -65,7 +88,8 @@ def test_text_embedding_is_normalized_and_cached(tmp_path):
             assert inputs["input_ids"].shape == (1, 3)
             return [np.asarray([[3.0, 4.0]], dtype=np.float32)]
 
-    model = OnnxModel(tmp_path, Session(), {}, cache_size=1)
+    monkeypatch.setattr(onnx_encoder, "_create_session", lambda path: Session())
+    model = OnnxModel(tmp_path, {}, cache_size=1)
     processor = type("Processor", (), {"tokenizer": Tokenizer()})()
 
     first = onnx_encoder.get_text_embedding(model, processor, "cat")
@@ -78,7 +102,13 @@ def test_text_embedding_is_normalized_and_cached(tmp_path):
     assert Session.runs == 3
 
 
-def test_vision_session_is_loaded_once_for_concurrent_warmup_and_search(tmp_path, monkeypatch, capsys):
+@pytest.mark.parametrize(
+    ("name", "filename"),
+    [("text", "text_model.onnx"), ("vision", "vision_model.onnx")],
+)
+def test_session_is_loaded_once_for_concurrent_warmup_and_search(
+    tmp_path, monkeypatch, capsys, name, filename
+):
     entered = Event()
     release = Event()
     calls = []
@@ -91,30 +121,33 @@ def test_vision_session_is_loaded_once_for_concurrent_warmup_and_search(tmp_path
         return session
 
     monkeypatch.setattr(onnx_encoder, "_create_session", create_session)
-    model = OnnxModel(tmp_path, Mock(spec=ort.InferenceSession), {}, cache_size=0)
+    model = OnnxModel(tmp_path, {}, cache_size=0)
+    warmup_method = model.warmup_text if name == "text" else model.warmup_image
 
     with ThreadPoolExecutor(max_workers=2) as pool:
-        warmup = pool.submit(model.warmup_image)
+        warmup = pool.submit(warmup_method)
         try:
             assert entered.wait(timeout=5)
-            search_session = pool.submit(lambda: model.vision_session)
+            search_session = pool.submit(lambda: getattr(model, f"{name}_session"))
             assert not search_session.done()
         finally:
             release.set()
         assert warmup.result(timeout=5) is None
         assert search_session.result(timeout=5) is session
-    assert calls == [tmp_path / "vision_model.onnx"]
-    assert "vision session ready (loaded in " in capsys.readouterr().out
+    assert calls == [tmp_path / filename]
+    assert f"{name} session ready (loaded in " in capsys.readouterr().out
 
 
-def test_failed_vision_load_can_be_retried(tmp_path, monkeypatch):
+@pytest.mark.parametrize("name", ["text", "vision"])
+def test_failed_session_load_can_be_retried(tmp_path, monkeypatch, name):
     session = Mock(spec=ort.InferenceSession)
     create_session = Mock(side_effect=[RuntimeError("load failed"), session])
     monkeypatch.setattr(onnx_encoder, "_create_session", create_session)
-    model = OnnxModel(tmp_path, Mock(spec=ort.InferenceSession), {}, cache_size=0)
+    model = OnnxModel(tmp_path, {}, cache_size=0)
+    warmup_method = model.warmup_text if name == "text" else model.warmup_image
 
     with pytest.raises(RuntimeError, match="load failed"):
-        model.warmup_image()
-    model.warmup_image()
-    assert model.vision_session is session
+        warmup_method()
+    warmup_method()
+    assert getattr(model, f"{name}_session") is session
     assert create_session.call_count == 2

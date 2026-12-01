@@ -139,8 +139,11 @@ manifest differs from the one in the snapshot manifest or from
 generation, ONNX export, and runtime. `main` is a mutable model revision; pin
 a specific revision for reproducible results (pass `--model-revision` to the
 export script and set `CLIP_MODEL_REVISION` when generating the snapshot).
-The image loads the text encoder at startup and the image encoder on the first
-photo search.
+The instance loads the text and image ONNX sessions on first use instead of at
+startup. The page requests text warmup when the search field receives focus and
+image warmup when the image picker opens; direct searches also load the needed
+session. A missing text model is detected at startup, but a damaged model may
+not be detected until its first load.
 
 If upgrading an existing deployment, the Docker image selects snapshot mode
 even if old `GCS_DATABASE_BUCKET`, `GCS_DATABASE_OBJECT`, or `SQLITE_DB_PATH`
@@ -161,10 +164,11 @@ gcloud.cmd run services logs read semantic-reference-image-search `
     --project $PROJECT_ID --region $REGION --limit 50
 ```
 
-Image transfer, loading the matrix, and loading the ONNX encoder can still
+Image transfer, loading the matrix, and loading the tokenizer can still
 affect cold starts; the container logs `[startup …s]` lines (libraries
-imported, tokenizer loaded, onnx session ready, data loaded) to show where
-time goes. Measure the new revision rather than assuming a speedup.
+imported, tokenizer loaded, data loaded) to show where time goes. The text
+and vision session logs appear when those sessions are first loaded. Measure
+the new revision rather than assuming a speedup.
 The image is larger than a code-only image because it packages the ONNX model,
 which can increase image storage and transfer costs.
 The packaged snapshot is read-only application data; updates to your original
