@@ -37,6 +37,7 @@ from `.env` or the process environment:
 | `ENCODER` | `torch` | `onnx` (ONNX Runtime, no PyTorch) or `torch`; the Docker image sets `onnx` |
 | `ONNX_MODEL_DIR` | `onnx_model` | Folder written by `scripts/export_onnx.py` |
 | `QUERY_CACHE_SIZE` | `256` | Number of repeated text queries cached by the ONNX encoder |
+| `SEARCH_SNAPSHOT_DIR` | unset | Folder with the prebuilt `index.npz`, `metadata.sqlite3` and `manifest.json` (see [Database for deployment](#database-for-deployment)). When set, the web app uses it instead of `SQLITE_DB_PATH`; the Docker image sets it. |
 
 ## ONNX query encoder
 
@@ -198,16 +199,45 @@ python cleveland_scrape.py --all --start-index 17461 --batch-size 1000 --delay 0
 The API is paginated in batches of at most 1000 records. Existing image URLs
 are deduplicated by the ingestion service, so rerunning the command is safe.
 
-## Search
+## Whitney Museum of American Art ingestion
+
+The Whitney adapter uses the museum's documented API endpoint
+`https://whitney.org/api/artworks` and stores artwork image URLs, metadata,
+source page URLs, and CLIP embeddings through the same ingestion pipeline as
+the other adapters.
+
+Verify a small sample without downloading images or changing the database:
 
 ```powershell
-python search.py "a red flower in a garden" --top-k 5
-python search.py "a dramatic scene" `
-    --source-type movie_screencap --source-type master_artwork
+python whitney_scrape.py --max-images 5 --dry-run
 ```
 
-Source types are assigned during ingestion and are never inferred from CLIP.
-Repeated source-type flags are combined with OR logic.
+Then run a small import:
+
+```powershell
+python whitney_scrape.py --max-images 20 --delay 1
+```
+
+To walk the complete Whitney listing:
+
+```powershell
+python whitney_scrape.py --all --delay 1
+```
+
+To resume an interrupted full run from persisted page progress:
+
+```powershell
+python whitney_scrape.py --all --resume --delay 1
+```
+
+Use `--max-pages` to bound a run while testing or to process the full catalog
+in chunks. Existing image URLs are deduplicated by the ingestion service, so
+rerunning the command is safe.
+
+## Search
+
+Search runs through the web app (see [Web API](#web-api)). Source types are
+assigned during ingestion and are never inferred from CLIP.
 
 ## Database for deployment
 
@@ -292,14 +322,6 @@ by all visitors on an instance and is not a distributed rate limit. With Cloud
 Run concurrency set to 1, the warmup can occupy the only request slot, so use
 concurrency of at least 2 if users may search before warmup completes.
 
-## Demo
-
-The original CLIP demonstration remains available:
-
-```powershell
-python main.py
-```
-
 ## Architecture
 
 ```text
@@ -307,9 +329,6 @@ API adapter -> ImageRecord -> ingestion service -> CLIP embedding
                                       |                  |
                                       v                  v
                               duplicate URL check   SQLite repository
-                                                         |
-                                                         v
-                                                   filtered search
 ```
 
 SQLite separates image metadata from embeddings. Embeddings are tagged with

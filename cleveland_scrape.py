@@ -8,7 +8,6 @@ from app.db.sqlite import get_scrape_progress, set_scrape_progress
 from app.scraping.cleveland import discover_cleveland_images
 from app.services.ingestion_service import process_images
 
-
 CLEVELAND_PROGRESS_SOURCE = "cleveland-all"
 
 

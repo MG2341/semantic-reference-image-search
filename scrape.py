@@ -1,9 +1,10 @@
 from __future__ import annotations
 
 import argparse
+
 from app.bootstrap import initialize_database
-from app.scraping.models import ScrapedImage, SourceType
 from app.scraping.api import discover_images
+from app.scraping.models import ScrapedImage, SourceType
 from app.services.ingestion_service import process_images as ingest_images
 
 

@@ -2,8 +2,8 @@ from __future__ import annotations
 
 import io
 
-import torch
 import requests
+import torch
 from PIL import Image
 from transformers import CLIPModel, CLIPProcessor
 
@@ -56,7 +56,3 @@ def get_text_embedding(model: CLIPModel, processor: CLIPProcessor, text: str) ->
         embedding = model.get_text_features(**inputs)
     embedding = unwrap_embedding(embedding)
     return normalize(embedding)
-
-
-def cosine_similarity(a: torch.Tensor, b: torch.Tensor) -> float:
-    return torch.nn.functional.cosine_similarity(a, b).item()

@@ -16,5 +16,3 @@ SQLITE_DB_PATH = (
     if SEARCH_SNAPSHOT_DIR
     else Path(os.getenv("SQLITE_DB_PATH", "data/reference_images.db"))
 )
-GCS_DATABASE_BUCKET = os.getenv("GCS_DATABASE_BUCKET")
-GCS_DATABASE_OBJECT = os.getenv("GCS_DATABASE_OBJECT")

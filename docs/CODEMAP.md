@@ -1,5 +1,10 @@
 # Code map
 
+New to the project? Start with [Start here](./START_HERE.md) for a suggested
+reading order, glossary, and explanation of golden searches. This file is a
+reference for the current source tree; the
+[architecture review](./ARCHITECTURE_REVIEW.md) is a historical audit.
+
 This map covers the repository's Python and HTML source files, including tests.
 An **embedding** is a list of numbers representing the meaning of text or an
 image; the search compares these lists to find similar images.
@@ -18,18 +23,16 @@ image; the search compares these lists to find similar images.
 - [app/web_search.py](../app/web_search.py) loads or searches the in-memory image-vector index and fetches matching details using `app/db/sqlite.py`, `app/config.py`, and `app/services/search_service.py`.
 - [app/search_snapshot.py](../app/search_snapshot.py) creates and checks the precomputed search files using `app/web_search.py` and the model settings in `app/config.py`, and is used by `web.py` and `prepare_search_snapshot.py`.
 - [app/services/onnx_encoder.py](../app/services/onnx_encoder.py) turns text and images into embeddings with ONNX Runtime, loads the image model on demand, and logs through `app/startup_log.py`; `app/bootstrap.py` selects it for the web app.
-- [app/services/embedding_service.py](../app/services/embedding_service.py) downloads images and uses PyTorch CLIP to create and compare embeddings for `app/bootstrap.py`, ingestion, the demo, and `search.py`.
+- [app/services/embedding_service.py](../app/services/embedding_service.py) downloads images and uses PyTorch CLIP to create embeddings for `app/bootstrap.py`, ingestion, and the offline `scripts/`.
 - [app/services/image_service.py](../app/services/image_service.py) opens and limits the size of an uploaded image for `web.py`.
-- [app/services/search_service.py](../app/services/search_service.py) provides vector normalization and similarity calculations used by `app/web_search.py` and `app/db/sqlite.py`.
-- [app/services/search_pipeline.py](../app/services/search_pipeline.py) joins an embedding function to a search function for the command-line search in `search.py`.
+- [app/services/search_service.py](../app/services/search_service.py) provides vector normalization used by `app/web_search.py`.
 - [app/services/__init__.py](../app/services/__init__.py) marks the services folder as a Python package for imports from `web.py`, `app/bootstrap.py`, and other modules.
-- [search.py](../search.py) runs a command-line text search using `app/bootstrap.py`, `app/services/embedding_service.py`, `app/services/search_pipeline.py`, and `app/db/sqlite.py`.
 
 ## Database and data models
 
-- [app/db/sqlite.py](../app/db/sqlite.py) creates, reads, and updates the SQLite database using `app/config.py`, `app/domain/models.py`, and `app/services/search_service.py`, and serves the search and ingestion code.
+- [app/db/sqlite.py](../app/db/sqlite.py) creates, reads, and updates the SQLite database using `app/config.py` and `app/domain/models.py`, and serves the search and ingestion code.
 - [app/db/__init__.py](../app/db/__init__.py) marks the database folder as a Python package so other files can import `app/db/sqlite.py`.
-- [app/domain/models.py](../app/domain/models.py) defines shared image records, source types, and search results used by the scrapers, database, storage service, and `search.py`.
+- [app/domain/models.py](../app/domain/models.py) defines shared image records and source types used by the scrapers, database, and storage service.
 - [app/domain/__init__.py](../app/domain/__init__.py) marks the domain folder as a Python package so other files can import `app/domain/models.py`.
 
 ## Collecting and saving images
@@ -45,8 +48,6 @@ image; the search compares these lists to find similar images.
 - [app/scraping/__init__.py](../app/scraping/__init__.py) marks the scraper folder as a Python package so the collection commands can import its adapters.
 - [app/services/ingestion_service.py](../app/services/ingestion_service.py) skips known images, downloads and embeds new ones through `app/services/embedding_service.py`, and saves them through `app/services/storage_service.py`.
 - [app/services/storage_service.py](../app/services/storage_service.py) converts image records from `app/domain/models.py` into database inserts handled by `app/db/sqlite.py`.
-- [main.py](../main.py) starts the small demonstration in `app/pipeline.py`.
-- [app/pipeline.py](../app/pipeline.py) runs the demonstration using `app/bootstrap.py`, `app/services/embedding_service.py`, and `app/services/storage_service.py`.
 
 ## Preparation and measurement scripts
 
@@ -62,16 +63,18 @@ image; the search compares these lists to find similar images.
 
 - [tests/test_api_scraper.py](../tests/test_api_scraper.py) checks generic API discovery in `app/scraping/api.py`.
 - [tests/test_backfill_met_metadata.py](../tests/test_backfill_met_metadata.py) checks `backfill_met_metadata.py` and its database updates.
-- [tests/test_bootstrap.py](../tests/test_bootstrap.py) checks database initialization choices in `app/bootstrap.py`.
+- [tests/test_bootstrap.py](../tests/test_bootstrap.py) checks that `app/bootstrap.py` initializes the local database, and skips it in snapshot mode.
 - [tests/test_cleveland_scraper.py](../tests/test_cleveland_scraper.py) checks the Cleveland adapter in `app/scraping/cleveland.py`.
-- [tests/test_db.py](../tests/test_db.py) checks storage, migrations, progress, and searching in `app/db/sqlite.py`.
+- [tests/test_db.py](../tests/test_db.py) checks storage, migrations, and progress in `app/db/sqlite.py`.
+- [tests/golden_search.py](../tests/golden_search.py) is a command (not a test) that records or verifies the real app's HTTP search results (235 cases) against `tests/golden/search_golden.json`, using the local `onnx_model/` and `search_snapshot/`.
+- [tests/test_golden_search.py](../tests/test_golden_search.py) runs that verification as a test; it is skipped when the local model or snapshot folders are missing.
 - [tests/test_image_service.py](../tests/test_image_service.py) checks upload preparation in `app/services/image_service.py`.
 - [tests/test_ingestion_service.py](../tests/test_ingestion_service.py) checks image ingestion in `app/services/ingestion_service.py` with `app/bootstrap.py` and shared image records.
 - [tests/test_met_scraper.py](../tests/test_met_scraper.py) checks the Met adapter in `app/scraping/met.py`.
 - [tests/test_onnx_encoder.py](../tests/test_onnx_encoder.py) checks `app/services/onnx_encoder.py` and the model-matching check in `app/search_snapshot.py`.
 - [tests/test_scrape_entrypoint.py](../tests/test_scrape_entrypoint.py) checks command behavior in `scrape.py` and `met_scrape.py`.
-- [tests/test_search_pipeline.py](../tests/test_search_pipeline.py) checks that `app/services/search_pipeline.py` connects encoding to searching correctly.
-- [tests/test_search_service.py](../tests/test_search_service.py) checks normalization and similarity in `app/services/search_service.py`.
+- [tests/test_search_invariants.py](../tests/test_search_invariants.py) checks the in-memory index (shape, types, unit length), that search returns `k` best-first results, and that snapshot IDs match metadata rows, including the local snapshot when present. Its presence does not prove it is deployed.
+- [tests/test_search_service.py](../tests/test_search_service.py) checks normalization in `app/services/search_service.py`.
 - [tests/test_web.py](../tests/test_web.py) checks the routes in `web.py` with a substitute encoder from `app/bootstrap.py`.
 - [tests/test_web_search.py](../tests/test_web_search.py) checks `app/web_search.py` and `app/search_snapshot.py` against the database code in `app/db/sqlite.py`.
 
@@ -80,6 +83,7 @@ image; the search compares these lists to find similar images.
 - [Dockerfile](../Dockerfile) builds the web container from `requirements.txt`, `web.py`, `index.html`, the `app` package, and the generated model and snapshot files.
 - [requirements.txt](../requirements.txt) lists the web dependencies installed by `Dockerfile` and included by `requirements-dev.txt`.
 - [requirements-dev.txt](../requirements-dev.txt) adds development dependencies to `requirements.txt` for tests, ingestion, and the preparation scripts.
+- [pyproject.toml](../pyproject.toml) configures `pytest` (so plain `pytest` finds the `app` package) and the `ruff` style checker.
 
 ## How one text search works
 

@@ -1,3 +1,7 @@
+# Used by `gcloud run deploy --source .` (Cloud Build uploads the folder, then
+# runs the Dockerfile). KEEP THIS FILE: when it is missing, gcloud falls back to
+# .gitignore, which hides onnx_model/ and search_snapshot/, and the Dockerfile's
+# COPY lines then fail with "Build failed".
 .gcloudignore
 .git/
 .venv/

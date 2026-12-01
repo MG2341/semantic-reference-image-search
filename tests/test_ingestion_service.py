@@ -1,5 +1,5 @@
-from app.domain.models import ImageRecord
 from app import bootstrap
+from app.domain.models import ImageRecord
 from app.services import ingestion_service
 
 

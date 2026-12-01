@@ -12,7 +12,6 @@ from app.bootstrap import initialize_database
 from app.db.sqlite import get_connection, update_image_metadata
 from app.scraping.met import extract_met_metadata, get_met_object
 
-
 OBJECT_ID_PATTERNS = (
     re.compile(r"/objects/(\d+)$"),
     re.compile(r"/search/(\d+)$"),

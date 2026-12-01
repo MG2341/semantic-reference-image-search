@@ -2,8 +2,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Literal
-from typing import NamedTuple
-
 
 SourceType = Literal[
     "photo",
@@ -42,10 +40,3 @@ class ImageRecord:
     country: str | None = None
     accession_number: str | None = None
     is_public_domain: bool | None = None
-
-
-class SearchResult(NamedTuple):
-    image_url: str
-    title: str | None
-    source_type: str
-    score: float

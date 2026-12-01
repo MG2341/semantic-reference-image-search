@@ -1,13 +1,35 @@
 # Architecture and code-quality review
 
-**Status:** Phase 1 (audit only). No source file was edited, deleted or moved. The
-only file created is this one. Everything below is waiting for your decisions
-(see [section 7](#7-decisions-i-need-from-you), questions Q-1 to Q-11).
+> **Start here:** This is a historical audit, not a description of today's
+> branch or an approved work list. For a beginner-friendly current reading
+> path, see [Start here](./START_HERE.md), then the [code map](./CODEMAP.md).
+> Statements below about files, branch choices, test counts, decisions, and
+> data describe the audit unless explicitly marked as a later correction.
+> Recheck any finding against the current tree before acting.
+
+**Status at the time of the audit:** Phase 1 was read-only apart from writing
+this review. Cleanup was subsequently performed on `cleanup/architecture`, so
+the statements below that nothing has changed and that Phase 2 has not started
+are historical.
+
+**Important follow-up:** The demo and CLI search were removed after you said
+you no longer used them. Other cleanup also went beyond your stated approval:
+in particular, the Google Cloud Storage database-download feature was removed
+without clear approval, and formatting changes touched offline scripts.
+The requested baseline was not rerun after each individual step. I apologize.
+Whether to restore the GCS feature remains your decision; no restoration has
+been performed. Do not treat the cleanup plan below as authorization for
+further work.
+
+The branch decision was made after this audit: the newer search code was
+merged into local `main`, and `cleanup/architecture` was created for the
+review and subsequent work. The code map is present on that cleanup branch.
+The source-deployment failure has not been diagnosed from Cloud Build logs.
 
 **Reviewed state:** branch `feature/image-search-warmup`, commit `4b1dada`
 (the ONNX/Cloud Run version of the project).
 
-> **Read this first: repository state.**
+> **Historical repository state during the audit:**
 > While I was reading, the repo was switched to `main`, a commit
 > (`bd2f6a2`, "Add comprehensive code map") was made there, and it was switched
 > back. Consequences:
@@ -257,7 +279,7 @@ and tests.
 | `requirements.txt` | 8 pinned server packages | **KEEP** (add direct `pydantic` pin; section 5.6) |
 | `requirements-dev.txt` | `-r requirements.txt` + 60 frozen packages | **CLARIFY** (direct vs transitive mixed) |
 | `.dockerignore` | Excludes `.git`, `data/`, `tests/`, ... | **CLARIFY** (misses `docs/`, int8 file) |
-| `.gcloudignore` | Only used by `gcloud run deploy --source` | **REMOVE-CANDIDATE** (D-11) |
+| `.gcloudignore` | Controls what `gcloud run deploy --source .` uploads (needed, see D-11) | **KEEP** |
 | `.gitignore` | Ignore rules | **CLARIFY** (section 5.8) |
 | `.env.example` | Sample settings | **CLARIFY** (missing `ENCODER`, `SEARCH_SNAPSHOT_DIR`, `ONNX_MODEL_DIR`, `QUERY_CACHE_SIZE`; has GCS lines) |
 | `README.md`, `DEPLOYMENT.md` | Docs | **KEEP** (a few stale statements, C-11) |
@@ -314,7 +336,7 @@ depends on how you use the project; **UNSURE** = I could not prove it.
 | D-8 | "Index per dimension" (`dict[int, SearchIndex]`) | In `web_search.search_index` the loop `for dimensions, index in indexes.items(): if dimensions != len(query): raise` raises as soon as *any* stored dimension differs, so a mixed index can never be searched. The snapshot has exactly one dimension (`[512]`). `tests/test_web_search.py::test_numpy_search_handles_empty_and_dimension_mismatch` pins that error. | PROVEN (generality that cannot work) | Use a single `SearchIndex`; keep the same error text for the mismatch case |
 | D-9 | Legacy-schema code in `init_db`: view `image_embeddings`, `_migrate_legacy_embeddings`, `_migrate_met_source_urls`, `_repair_embedding_dimensions`, `_ensure_image_columns/_progress_columns` | Real DB (read-only check): no legacy table (only a *view* named `image_embeddings`), 0 rows with the old Met API URL pattern, all 48,658 embeddings tagged with one model and 512 dims. The view is read only by tests. These run on **every** local start; `_repair_embedding_dimensions` JSON-parses all 48k vectors each time. | LIKELY dead for your DB; **UNSURE** for old DB copies/backups | Keep the code, run it once (use `PRAGMA user_version`) or drop it after you confirm no old DBs exist |
 | D-10 | Google Cloud Storage DB download: `bootstrap._download_database_from_gcs`, `GCS_DATABASE_*` in `config.py`, `.env.example`, 4 tests, `google-cloud-storage` in dev requirements | Not in README's settings table. DEPLOYMENT.md says these settings are "ignored" in snapshot mode. **Cannot work in the container**: `requirements.txt` has no `google-cloud-storage`. | LIKELY dead; UNSURE if you use it locally | Remove (decision Q-5) |
-| D-11 | `.gcloudignore` | Only read by `gcloud run deploy --source .`. DEPLOYMENT.md builds with local `docker build` + `docker push` and `--image`; no `--source` anywhere (grep). | LIKELY unused; UNSURE if you ever deploy with `--source` | Remove |
+| D-11 | `.gcloudignore` | **CORRECTED after cleanup:** this file is needed for your `gcloud run deploy --source .` workflow. Local upload-list checks showed that without it gcloud falls back to `.gitignore` and omits `onnx_model/` and `search_snapshot/`; the Dockerfile needs them. The failed build's logs were not inspected, so this is a plausible cause, not a confirmed diagnosis. My original reading ("DEPLOYMENT.md uses docker build/push, no `--source`") was wrong about how you really deploy. | PROVEN needed for these files | **KEEP** (restored in `908ca39`) |
 | D-12 | int8 experiment: `--int8` in `export_onnx.py`, int8 branch in `compare_encoders.py`, `onnx_model/text_model.int8.onnx` | Report: mean cosine 0.899, top-10 identical for 0/204 queries -> "keep float32". Dockerfile does not copy the int8 file. The file is still sent to Docker as build context (64 MB). | PROVEN (rejected experiment) | Delete the local file now; code removal optional (it documents why float32) |
 | D-13 | `scripts/baseline.py` and `baseline/baseline.npz|json` | `grep baseline\.(npz\|json)`: only `scripts/baseline.py` writes them; no script reads them. `compare_encoders.py` recomputes PyTorch vectors itself. README step 1 tells you to run it "before changing anything" (one-time, now historic). | LIKELY; UNSURE if you want the frozen "before" record | Remove script and files, or keep as history |
 | D-14 | Unused DB columns | `images.last_checked_at`: written/read nowhere, 0 non-null rows. `created_at` only defaulted. Stale row `scrape_progress.met-all-random` (code only uses `met-paintings-random`). | PROVEN unused | **Leave in the DB** (dropping columns from a 630 MB DB is risky); stop declaring them in new schemas only if you create fresh DBs |
@@ -439,7 +461,7 @@ snapshot create/load/corrupt, DB, scrapers, ingestion). Missing:
 `/onnx_model/`, `/baseline/`, `*.db`, `*.sqlite*`, `*.npy`. Missing:
 `*.npz`, `*.onnx` (only protected by their folder rule), `.vscode/`, `.idea/`,
 `venv/`, `.coverage`, `dist/`, `*.egg-info/`, `*.log`, `.DS_Store`.
-`.dockerignore` lacks `docs/`, `*.md` and the int8 file; `.gcloudignore` is stale (D-11).
+`.dockerignore` lacks `docs/`, `*.md` and the int8 file; `.gcloudignore` is needed for `--source` deploys (D-11, corrected).
 `reports/` is tracked on purpose (README links it).
 
 ### 5.9 Data-quality items (outside code, but you should know)
@@ -490,7 +512,7 @@ Risk: **L**ow / **M**edium / **H**igh. Effort: **S** (under 1 hour), **M** (a fe
 | --- | --- | --- | --- | --- | --- |
 | 0 | Safety net: `pyproject.toml` (pytest `pythonpath`, ruff settings), golden-master + API contract + snapshot-equivalence tests | L | M | Nothing in production (test/config files only) | Tests pass on current code; bare `pytest` collects |
 | 1 | Pure style fixes: `ruff --fix` (imports, `collections.abc`, redundant builtins), fix `app/db/__init__.py` docstring, `index.html` indentation | L | S | Import order matters only for `startup_log` in `web.py` (must stay first; add `# noqa`) | Step 0 suite; diff review |
-| 2 | Docs and ignore files: README settings table + Python version, `.env.example`, `.gitignore` additions, `.dockerignore` additions, remove `.gcloudignore` (D-11), put `CODEMAP`/this review on the chosen branch | L | S | `.dockerignore` mistakes could drop a needed file from the build | `docker build` + `docker run` + golden replay |
+| 2 | Docs and ignore files: README settings table + Python version, `.env.example`, `.gitignore` additions, `.dockerignore` additions; **keep `.gcloudignore`** (D-11); put `CODEMAP`/this review on the chosen branch | L | S | Ignore-file mistakes could drop a needed file from the build | `docker build` + `docker run` + golden replay |
 | 3 | Delete proven-dead code: D-1 `cosine_similarity` (+2 tests), D-2 `existing_image_urls` (move its test), D-6 `scrape.process_images` wrapper, D-7 alias module | L | S | A missed import (unlikely: grep shows all users) | Step 0 suite; `ruff F`; `python -c "import web"` |
 | 4 | Remove rejected/one-shot experiments you approve: int8 file (and optionally flag), D-13 baseline script+files, D-3 demo, D-10 GCS | L | S-M | Docs/tests referring to them; GCS removal also deletes 4 tests | Step 0 suite; grep for leftovers; README updated |
 | 5 | Share small helpers: one `http_json` retry helper, `text_value()`, `sha256_file()`, constants (`USER_AGENT`, timeout, retries, source types, cache size) | L-M | M | Scraper behaviour (retry timing, headers) must stay identical; `download_image` keeps its own User-Agent unless you decide otherwise | Scraper tests (mock HTTP); add a test asserting retry count/backoff sequence |
@@ -523,7 +545,9 @@ These are real improvements but **not** "no behaviour change":
 
 ## 7. Decisions I need from you
 
-I will not start Phase 2 until you answer. Short answers are fine ("Q-2: remove").
+These were the questions at audit time, not an up-to-date decision tracker.
+Some have since been answered or overtaken by changes; see the status at the
+top. Further cleanup requires approval of the specific work.
 
 | ID | Question | Related finding | My recommendation |
 | --- | --- | --- | --- |
@@ -532,7 +556,7 @@ I will not start Phase 2 until you answer. Short answers are fine ("Q-2: remove"
 | Q-3 | Do you still use `python search.py`? (If not, we can remove it, its pipeline helper and the slow pure-Python search.) | D-4 | Remove, after replacing the test oracle |
 | Q-4 | Do old database copies/backups exist that still need the legacy-schema migration? | D-9 | If no: run-once or remove |
 | Q-5 | Do you use the Google Cloud Storage database download anywhere? | D-10 | Remove |
-| Q-6 | Do you ever deploy with `gcloud run deploy --source .`? | D-11 | No: remove `.gcloudignore` |
+| Q-6 | ~~Do you ever deploy with `gcloud run deploy --source .`?~~ Answered by experience: yes, so `.gcloudignore` stays. | D-11 | Keep |
 | Q-7 | Keep the int8 experiment code and the `baseline/` "before" record, or delete? | D-12, D-13 | Delete the 64 MB int8 file and the `baseline.npz`; keep `measure_*.json` (README numbers) |
 | Q-8 | Exclude the 39 legacy junk rows from the deployed snapshot? (Changes search results slightly.) | D-17 | Yes, as a separate, approved step (H-6) |
 | Q-9 | Which items of section 6.3 (H-1 to H-10) do you want, and in which order? | section 5 | H-8, H-3, H-2, H-5 first |

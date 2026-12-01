@@ -1,6 +1,8 @@
 from __future__ import annotations
 
-from app.startup_log import log
+# Must stay first: its timer starts at import, so the "libraries imported" log
+# line below includes the time spent importing everything else.
+from app.startup_log import log  # isort: skip
 
 import math
 import threading

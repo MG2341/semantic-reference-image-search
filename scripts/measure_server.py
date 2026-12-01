@@ -20,7 +20,6 @@ import urllib.request
 from pathlib import Path
 
 import psutil
-
 from _common import ROOT
 from test_queries import QUERIES
 

@@ -11,7 +11,6 @@ from app.scraping.models import ScrapedImage
 from app.services.embedding_service import download_image, get_image_embedding
 from app.services.storage_service import save_image_record_embedding
 
-
 ProgressCallback = Callable[[int, int, int], None]
 PROGRESS_INTERVAL_SECONDS = 60.0
 
@@ -56,6 +55,11 @@ def process_images(
             saved = save_image_record_embedding(image, embedding[0].tolist())
             if saved:
                 saved_count += 1
+                if saved_count % 100 == 0:
+                    print(
+                        f"Saved {saved_count} image embeddings so far.",
+                        flush=True,
+                    )
         except (OSError, ValueError, requests.RequestException) as error:
             print(f"Skipping {image.image_url}: {error}", flush=True)
         finally:

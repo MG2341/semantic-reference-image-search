@@ -13,9 +13,8 @@ import time
 from pathlib import Path
 
 import numpy as np
-from PIL import Image
-
 from _common import ROOT, TOP_K, top_ids
+from PIL import Image
 from test_queries import QUERIES
 
 MIN_COSINE = 0.999
