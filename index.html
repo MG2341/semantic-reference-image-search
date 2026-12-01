@@ -387,7 +387,7 @@
       results.replaceChildren();
 
       try {
-        const response = await fetch(`/search?q=${encodeURIComponent(trimmedQuery)}&k=24`);
+        const response = await fetch(`/search?q=${encodeURIComponent(trimmedQuery)}&k=50`);
         if (!response.ok) {
           throw new Error("Search request failed");
         }
@@ -405,7 +405,7 @@
       formData.append("file", file, file.name);
 
       try {
-        const response = await fetch("/search/image?k=24", {
+        const response = await fetch("/search/image?k=50", {
           method: "POST",
           body: formData,
         });
