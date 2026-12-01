@@ -23,30 +23,43 @@ from app.startup_log import log
 MAX_TEXT_TOKENS = 77
 
 
+class _LazySession:
+    def __init__(self, path: Path, name: str) -> None:
+        self._path = path
+        self._name = name
+        self._session: ort.InferenceSession | None = None
+        self._lock = threading.Lock()
+
+    def get(self) -> ort.InferenceSession:
+        with self._lock:
+            if self._session is None:
+                started = time.perf_counter()
+                self._session = _create_session(self._path)
+                log(f"{self._name} session ready (loaded in {time.perf_counter() - started:.2f}s)")
+            return self._session
+
+
 class OnnxModel:
-    """ONNX sessions plus a small LRU cache of text embeddings.
+    """Lazily loaded ONNX sessions and a small LRU cache of text embeddings."""
 
-    The text session loads at startup; the vision session loads on first use.
-    """
-
-    def __init__(self, directory: Path, text_session: ort.InferenceSession, manifest: dict, cache_size: int) -> None:
-        self.directory = directory
-        self.text_session = text_session
+    def __init__(self, directory: Path, manifest: dict, cache_size: int, text_model: str = "text_model.onnx") -> None:
         self.manifest = manifest
-        self._vision_session: ort.InferenceSession | None = None
-        self._vision_lock = threading.Lock()
+        self._text_session = _LazySession(directory / text_model, "text")
+        self._vision_session = _LazySession(directory / "vision_model.onnx", "vision")
         self._cache: OrderedDict[str, NDArray[np.float32]] = OrderedDict()
         self._cache_size = cache_size
         self._cache_lock = threading.Lock()
 
     @property
+    def text_session(self) -> ort.InferenceSession:
+        return self._text_session.get()
+
+    @property
     def vision_session(self) -> ort.InferenceSession:
-        with self._vision_lock:
-            if self._vision_session is None:
-                started = time.perf_counter()
-                self._vision_session = _create_session(self.directory / "vision_model.onnx")
-                log(f"vision session ready (loaded in {time.perf_counter() - started:.2f}s)")
-            return self._vision_session
+        return self._vision_session.get()
+
+    def warmup_text(self) -> None:
+        _ = self.text_session
 
     def warmup_image(self) -> None:
         _ = self.vision_session
@@ -120,9 +133,9 @@ def load_onnx_encoder(
         )
     processor = OnnxProcessor(directory)
     log("tokenizer loaded")
-    text_session = _create_session(directory / text_model)
-    log("onnx session ready")
-    return OnnxModel(directory, text_session, manifest, cache_size), processor
+    if not (directory / text_model).is_file():
+        raise FileNotFoundError(f"ONNX text model not found: {directory / text_model}")
+    return OnnxModel(directory, manifest, cache_size, text_model), processor
 
 
 def _normalize(embedding: NDArray[np.float32]) -> NDArray[np.float32]:
