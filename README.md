@@ -315,6 +315,9 @@ file=<image>
 The web page provides a `Search by image` control that sends local image files
 to this endpoint. Uploaded images are resized to a maximum dimension of 2048
 pixels before embedding and must be valid image files.
+For either search type, the page displays the first 50 results and offers a
+View more button to show up to 50 additional results when available. It
+requests up to 100 results once; clicking the button does not repeat the search.
 
 When the search field receives focus, the page sends one `POST /api/warmup-text`
 request per page view, allowing the text encoder to load while the user types.
