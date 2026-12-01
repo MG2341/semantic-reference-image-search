@@ -17,6 +17,7 @@
       stormySeaExample: "a stormy sea at night",
       blueDressExample: "portrait in a blue dress",
       resultsLabel: "Search results",
+      viewMore: "View more",
       preparingImageSearch: "Preparing image search...",
       imageWarmupFailed: "Image search could not be prepared; it will load when you search.",
       noResults: "No matching images found. Try a different description.",
@@ -199,6 +200,14 @@
       column-gap: 1rem;
     }
 
+    .more-results {
+      text-align: center;
+    }
+
+    .more-results button {
+      margin-top: 1rem;
+    }
+
     .card {
       break-inside: avoid;
       margin: 0 0 1rem;
@@ -276,7 +285,13 @@
     </header>
 
     <div id="status" class="status" role="status" aria-live="polite"></div>
-    <section id="results" class="grid"></section>
+    <section id="results">
+      <div id="first-results" class="grid"></div>
+      <div id="additional-results" class="grid"></div>
+    </section>
+    <div class="more-results">
+      <button id="view-more" type="button" data-text="viewMore" hidden></button>
+    </div>
   </main>
 
   <script>
@@ -288,6 +303,10 @@
     const selectedFile = document.querySelector("#selected-file");
     const status = document.querySelector("#status");
     const results = document.querySelector("#results");
+    const firstResults = document.querySelector("#first-results");
+    const additionalResults = document.querySelector("#additional-results");
+    const viewMore = document.querySelector("#view-more");
+    const PAGE_SIZE = 50;
     document.querySelectorAll("[data-text]").forEach((element) => {
       element.textContent = UI_TEXT[element.dataset.text];
     });
@@ -297,6 +316,8 @@
     let selectedImage = null;
     let selectedImageUrl = null;
     let imageWarmupStarted = false;
+    let remainingResults = [];
+    let searchGeneration = 0;
 
     function warmupImageSearch() {
       if (imageWarmupStarted) return;
@@ -328,14 +349,7 @@
       return match ? match[0] : "";
     }
 
-    function showResults(items) {
-      results.replaceChildren();
-      if (items.length === 0) {
-        status.textContent = UI_TEXT.noResults;
-        return;
-      }
-
-      status.textContent = UI_TEXT.resultsCount(items.length);
+    function appendResults(items, container) {
       for (const item of items) {
         const card = document.createElement("article");
         card.className = "card";
@@ -373,8 +387,29 @@
         info.append(title, meta);
         link.append(image, info);
         card.append(link);
-        results.append(card);
+        container.append(card);
       }
+    }
+
+    function showResults(items) {
+      remainingResults = items.slice(PAGE_SIZE);
+      viewMore.hidden = remainingResults.length === 0;
+      if (items.length === 0) {
+        status.textContent = UI_TEXT.noResults;
+        return;
+      }
+
+      appendResults(items.slice(0, PAGE_SIZE), firstResults);
+      status.textContent = UI_TEXT.resultsCount(firstResults.childElementCount);
+    }
+
+    function beginSearch() {
+      searchGeneration += 1;
+      remainingResults = [];
+      viewMore.hidden = true;
+      firstResults.replaceChildren();
+      additionalResults.replaceChildren();
+      return searchGeneration;
     }
 
     async function runSearch(query) {
@@ -383,40 +418,51 @@
 
       clearSelectedImage();
       queryInput.value = trimmedQuery;
+      const generation = beginSearch();
       status.textContent = UI_TEXT.searching;
-      results.replaceChildren();
 
       try {
-        const response = await fetch(`/search?q=${encodeURIComponent(trimmedQuery)}&k=50`);
+        const response = await fetch(`/search?q=${encodeURIComponent(trimmedQuery)}&k=${PAGE_SIZE * 2}`);
         if (!response.ok) {
           throw new Error("Search request failed");
         }
-        showResults(await response.json());
+        const items = await response.json();
+        if (generation === searchGeneration) showResults(items);
       } catch (error) {
-        status.textContent = UI_TEXT.searchFailed;
+        if (generation === searchGeneration) status.textContent = UI_TEXT.searchFailed;
       }
     }
 
     async function runImageSearch(file) {
+      const generation = beginSearch();
       status.textContent = UI_TEXT.searchingByImage;
-      results.replaceChildren();
 
       const formData = new FormData();
       formData.append("file", file, file.name);
 
       try {
-        const response = await fetch("/search/image?k=50", {
+        const response = await fetch(`/search/image?k=${PAGE_SIZE * 2}`, {
           method: "POST",
           body: formData,
         });
         if (!response.ok) {
           throw new Error("Image search request failed");
         }
-        showResults(await response.json());
+        const items = await response.json();
+        if (generation === searchGeneration) showResults(items);
       } catch (error) {
-        status.textContent = UI_TEXT.imageSearchFailed;
+        if (generation === searchGeneration) status.textContent = UI_TEXT.imageSearchFailed;
       }
     }
+
+    viewMore.addEventListener("click", () => {
+      appendResults(remainingResults, additionalResults);
+      remainingResults = [];
+      viewMore.hidden = true;
+      status.textContent = UI_TEXT.resultsCount(
+        firstResults.childElementCount + additionalResults.childElementCount
+      );
+    });
 
     form.addEventListener("submit", (event) => {
       event.preventDefault();
