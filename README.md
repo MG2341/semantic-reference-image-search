@@ -265,6 +265,8 @@ The application is containerized with a Dockerfile and ready to deploy to Google
 3. Run `gcloud run deploy` with the appropriate environment variables
 
 For step-by-step instructions with explanations, see [DEPLOYMENT.md](./DEPLOYMENT.md).
+The guide also describes the manual GitHub Actions deployment: it builds from
+`main` and downloads the matching model and snapshot from Cloud Storage.
 
 **After deployment:**
 - Your app will have a public HTTPS URL like `https://semantic-reference-image-search-xyz.run.app`
