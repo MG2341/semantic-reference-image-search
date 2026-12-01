@@ -3,7 +3,39 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Semantic Reference Image Search</title>
+  <title></title>
+  <script>
+    const UI_TEXT = Object.freeze({
+      pageTitle: "Semantic Reference Image Search",
+      heading: "Find a visual reference.",
+      description: "Search the painting you are looking for by describing the image you have in mind, or by uploading an existing image.",
+      queryPlaceholder: "Describe an image...",
+      chooseImage: "Choose image",
+      search: "Search",
+      examplesLabel: "Example searches",
+      examplesPrompt: "Try:",
+      stormySeaExample: "a stormy sea at night",
+      blueDressExample: "portrait in a blue dress",
+      resultsLabel: "Search results",
+      preparingImageSearch: "Preparing image search...",
+      imageWarmupFailed: "Image search could not be prepared; it will load when you search.",
+      noResults: "No matching images found. Try a different description.",
+      resultsCount: (count) => `${count} visual references`,
+      defaultImageAlt: "Met collection artwork",
+      untitled: "Untitled",
+      museum: (name) => `Museum: ${name}`,
+      unknownMuseum: "Unknown museum",
+      unknownArtist: "Unknown artist",
+      metadataSeparator: " · ",
+      searching: "Searching the collection...",
+      searchFailed: "Something went wrong while searching. Please try again.",
+      searchingByImage: "Searching by image...",
+      imageSearchFailed: "Something went wrong while searching by image. Please try again.",
+      selectedImagePreview: (name) => `Selected image preview: ${name}`,
+      selectedImage: (name) => `Selected image: ${name}. Click Search to continue.`,
+    });
+    document.title = UI_TEXT.pageTitle;
+  </script>
   <style>
     :root {
       color-scheme: dark;
@@ -226,25 +258,25 @@
 <body>
   <main>
     <header>
-      <h1>Find a visual reference.</h1>
-      <p>Search the painting you are looking for by describing the image you have in mind, or by uploading an existing image.</p>
+      <h1 data-text="heading"></h1>
+      <p data-text="description"></p>
       <form id="search-form">
-        <input class="search-control" id="query" name="query" type="search" placeholder="Describe an image..." autocomplete="off">
-        <button class="search-control image-picker" id="image-search-button" type="button">Choose image</button>
+        <input class="search-control" id="query" name="query" type="search" autocomplete="off">
+        <button class="search-control image-picker" id="image-search-button" type="button" data-text="chooseImage"></button>
         <input id="image-input" type="file" accept="image/*" hidden>
-        <button class="search-control" type="submit">Search</button>
+        <button class="search-control" type="submit" data-text="search"></button>
       </form>
       <div id="image-warmup" class="image-warmup" role="status" aria-live="polite"></div>
       <div id="selected-file" class="selected-file" aria-live="polite"></div>
-      <div class="examples" aria-label="Example searches">
-        <span>Try:</span>
-        <button class="example" type="button" data-query="a stormy sea at night">a stormy sea at night</button>
-        <button class="example" type="button" data-query="portrait in a blue dress">portrait in a blue dress</button>
+      <div class="examples">
+        <span data-text="examplesPrompt"></span>
+        <button class="example" type="button" data-text="stormySeaExample"></button>
+        <button class="example" type="button" data-text="blueDressExample"></button>
       </div>
     </header>
 
     <div id="status" class="status" role="status" aria-live="polite"></div>
-    <section id="results" class="grid" aria-label="Search results"></section>
+    <section id="results" class="grid"></section>
   </main>
 
   <script>
@@ -256,6 +288,12 @@
     const selectedFile = document.querySelector("#selected-file");
     const status = document.querySelector("#status");
     const results = document.querySelector("#results");
+    document.querySelectorAll("[data-text]").forEach((element) => {
+      element.textContent = UI_TEXT[element.dataset.text];
+    });
+    queryInput.placeholder = UI_TEXT.queryPlaceholder;
+    document.querySelector(".examples").setAttribute("aria-label", UI_TEXT.examplesLabel);
+    results.setAttribute("aria-label", UI_TEXT.resultsLabel);
     let selectedImage = null;
     let selectedImageUrl = null;
     let imageWarmupStarted = false;
@@ -263,7 +301,7 @@
     function warmupImageSearch() {
       if (imageWarmupStarted) return;
       imageWarmupStarted = true;
-      imageWarmup.textContent = "Preparing image search...";
+      imageWarmup.textContent = UI_TEXT.preparingImageSearch;
       fetch("/api/warmup-image", { method: "POST" })
         .then((response) => {
           if (!response.ok) throw new Error("Image search warmup failed");
@@ -271,7 +309,7 @@
         })
         .catch((error) => {
           console.error("Image search warmup failed:", error);
-          imageWarmup.textContent = "Image search could not be prepared; it will load when you search.";
+          imageWarmup.textContent = UI_TEXT.imageWarmupFailed;
         });
     }
 
@@ -293,11 +331,11 @@
     function showResults(items) {
       results.replaceChildren();
       if (items.length === 0) {
-        status.textContent = "No matching images found. Try a different description.";
+        status.textContent = UI_TEXT.noResults;
         return;
       }
 
-      status.textContent = `${items.length} visual references`;
+      status.textContent = UI_TEXT.resultsCount(items.length);
       for (const item of items) {
         const card = document.createElement("article");
         card.className = "card";
@@ -309,7 +347,7 @@
 
         const image = document.createElement("img");
         image.src = item.thumbnail_url;
-        image.alt = item.title || "Met collection artwork";
+        image.alt = item.title || UI_TEXT.defaultImageAlt;
         image.loading = "lazy";
 
         const info = document.createElement("div");
@@ -317,20 +355,20 @@
 
         const title = document.createElement("h2");
         title.className = "card-title";
-        title.textContent = item.title || "Untitled";
+        title.textContent = item.title || UI_TEXT.untitled;
 
         const meta = document.createElement("div");
         meta.className = "card-meta";
         meta.textContent = [
-          item.museum ? `Museum: ${item.museum}` : "Unknown museum",
-          item.artist || "Unknown artist",
+          item.museum ? UI_TEXT.museum(item.museum) : UI_TEXT.unknownMuseum,
+          item.artist || UI_TEXT.unknownArtist,
           yearFromDate(item.date),
           item.object_name,
           item.medium,
           item.dimensions,
         ]
           .filter(Boolean)
-          .join(" · ");
+          .join(UI_TEXT.metadataSeparator);
 
         info.append(title, meta);
         link.append(image, info);
@@ -345,7 +383,7 @@
 
       clearSelectedImage();
       queryInput.value = trimmedQuery;
-      status.textContent = "Searching the collection...";
+      status.textContent = UI_TEXT.searching;
       results.replaceChildren();
 
       try {
@@ -355,12 +393,12 @@
         }
         showResults(await response.json());
       } catch (error) {
-        status.textContent = "Something went wrong while searching. Please try again.";
+        status.textContent = UI_TEXT.searchFailed;
       }
     }
 
     async function runImageSearch(file) {
-      status.textContent = "Searching by image...";
+      status.textContent = UI_TEXT.searchingByImage;
       results.replaceChildren();
 
       const formData = new FormData();
@@ -376,7 +414,7 @@
         }
         showResults(await response.json());
       } catch (error) {
-        status.textContent = "Something went wrong while searching by image. Please try again.";
+        status.textContent = UI_TEXT.imageSearchFailed;
       }
     }
 
@@ -406,10 +444,10 @@
 
         const preview = document.createElement("img");
         preview.src = selectedImageUrl;
-        preview.alt = `Selected image preview: ${file.name}`;
+        preview.alt = UI_TEXT.selectedImagePreview(file.name);
 
         const label = document.createElement("span");
-        label.textContent = `Selected image: ${file.name}. Click Search to continue.`;
+        label.textContent = UI_TEXT.selectedImage(file.name);
 
         selectedFile.replaceChildren(preview, label);
       }
@@ -419,6 +457,7 @@
     });
 
     document.querySelectorAll(".example").forEach((button) => {
+      button.dataset.query = UI_TEXT[button.dataset.text];
       button.addEventListener("click", () => runSearch(button.dataset.query));
     });
   </script>
