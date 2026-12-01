@@ -21,14 +21,20 @@ changes the live website and may incur GitHub Actions and Google Cloud charges.
 
 The workflow must first be merged into GitHub's default branch before it can
 be run manually. Only `main` can deploy; a push alone does not deploy.
-Google Cloud Workload Identity Federation must be configured for this
+Google Cloud Workload Identity Federation has been configured for this
 repository and the deployment service account named in
-`.github/workflows/deploy-cloud-run.yml`. Restrict trust to this repository's
-numeric ID, `refs/heads/main`, and the `workflow_dispatch` event. Grant the
-deployment identity read access to the deployment-asset prefix, Artifact
-Registry write access, Cloud Run deployment access, and permission to act as
-the Cloud Run runtime service account. Do not create or commit service account
-keys. The workflow expects these permissions to be configured before running.
+`.github/workflows/deploy-cloud-run.yml`. Trust is restricted to this
+repository's numeric ID, `refs/heads/main`, and the `workflow_dispatch`
+event. The deployment identity can read only the deployment-asset prefix,
+write to the image repository, deploy the existing Cloud Run service, and
+act as its runtime service account. Do not create or commit service account
+keys. A different project requires equivalent identity and permissions.
+
+The initial uploaded version is `20261201-74351-ca693a8`. It contains a
+snapshot of 74,351 image records generated from the local database on
+December 1, 2026. Deploying it will change the live dataset. Use this version
+in the manual workflow to deploy that snapshot; uploading it again is not
+necessary.
 
 Publish a matching ONNX model and search snapshot to a **new**, unique version
 in the existing bucket. First generate them using the commands below if needed;
