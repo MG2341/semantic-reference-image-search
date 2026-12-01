@@ -60,6 +60,7 @@ async def lifespan(app: FastAPI):
     initialize_database()
     app.state.encoder = load_encoder()
     app.state.warmup_requests = deque()
+    app.state.text_warmup_requests = deque()
     app.state.warmup_rate_lock = threading.Lock()
     print("Loading search embeddings...", flush=True)
     app.state.search_index = (
@@ -81,22 +82,32 @@ def index() -> FileResponse:
     return FileResponse(Path(__file__).with_name("index.html"), media_type="text/html")
 
 
-@app.post("/api/warmup-image", status_code=204)
-def warmup_image(request: Request) -> Response:
+def _check_warmup_rate_limit(request: Request, timestamps: deque, kind: str) -> None:
     with request.app.state.warmup_rate_lock:
         now = time.monotonic()
-        timestamps = request.app.state.warmup_requests
         while timestamps and now - timestamps[0] >= WARMUP_WINDOW_SECONDS:
             timestamps.popleft()
         if len(timestamps) >= WARMUP_LIMIT:
             retry_after = max(1, math.ceil(WARMUP_WINDOW_SECONDS - (now - timestamps[0])))
             raise HTTPException(
                 status_code=429,
-                detail="Image warmup rate limit exceeded",
+                detail=f"{kind} warmup rate limit exceeded",
                 headers={"Retry-After": str(retry_after)},
             )
         timestamps.append(now)
+
+
+@app.post("/api/warmup-image", status_code=204)
+def warmup_image(request: Request) -> Response:
+    _check_warmup_rate_limit(request, request.app.state.warmup_requests, "Image")
     request.app.state.encoder.warmup_image()
+    return Response(status_code=204)
+
+
+@app.post("/api/warmup-text", status_code=204)
+def warmup_text(request: Request) -> Response:
+    _check_warmup_rate_limit(request, request.app.state.text_warmup_requests, "Text")
+    request.app.state.encoder.warmup_text()
     return Response(status_code=204)
 
 

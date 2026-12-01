@@ -45,7 +45,9 @@ The web server can run the CLIP text tower, and the image tower used for photo
 search, with ONNX Runtime instead of PyTorch. The model is the same
 (`CLIP_MODEL_NAME` at `CLIP_MODEL_REVISION`), so the stored vectors stay valid.
 Startup fails if the ONNX model, the search snapshot, and the configuration
-name different models. The image tower loads on the first photo search.
+name different models. Both towers load on first use: the page starts the
+text tower when the search field receives focus, and starts the image tower
+when the image picker opens. A search also loads its tower if needed.
 
 ```powershell
 # 1. Record what the current PyTorch encoder returns (before changing anything)
@@ -66,7 +68,7 @@ int8 quantization changed results too much (mean cosine 0.90), so float32 is use
 
 ### Before and after
 
-Measured on the development Windows machine, running `uvicorn web:app` with
+Measured before lazy text loading on the development Windows machine, running `uvicorn web:app` with
 1 worker. The size rows are the Python packages and model files; they are a
 proxy, not the Docker image size (run `docker images` after building for that).
 
@@ -314,15 +316,17 @@ The web page provides a `Search by image` control that sends local image files
 to this endpoint. Uploaded images are resized to a maximum dimension of 2048
 pixels before embedding and must be valid image files.
 
-When the image picker is opened, the page also sends one
-`POST /api/warmup-image` request per page view. It waits for the image encoder
-to load without delaying the picker or upload. Successful warmup returns 204;
-load failures return an error, and normal image search can still try to load
-the encoder. The endpoint permits 30 requests per minute per server process;
-excess requests return 429 with `Retry-After`. This in-memory limit is shared
+When the search field receives focus, the page sends one `POST /api/warmup-text`
+request per page view, allowing the text encoder to load while the user types.
+Similarly, opening the image picker sends one `POST /api/warmup-image` request.
+These requests do not block typing or the picker. Successful warmup returns
+204; load failures return an error, and normal search can still try to load
+the encoder. Each endpoint permits 30 requests per minute per server process;
+excess requests return 429 with `Retry-After`. Each in-memory limit is shared
 by all visitors on an instance and is not a distributed rate limit. With Cloud
-Run concurrency set to 1, the warmup can occupy the only request slot, so use
-concurrency of at least 2 if users may search before warmup completes.
+Run concurrency set to 1, warmup can occupy the only request slot, delaying a
+search or another visitor until it finishes. If traffic reaches another
+instance, that instance must load its own model.
 
 ## Architecture
 

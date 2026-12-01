@@ -17,6 +17,8 @@
       stormySeaExample: "a stormy sea at night",
       blueDressExample: "portrait in a blue dress",
       resultsLabel: "Search results",
+      preparingTextSearch: "Preparing text search...",
+      textWarmupFailed: "Text search could not be prepared; it will load when you search.",
       preparingImageSearch: "Preparing image search...",
       imageWarmupFailed: "Image search could not be prepared; it will load when you search.",
       noResults: "No matching images found. Try a different description.",
@@ -148,13 +150,13 @@
       display: none;
     }
 
-    .image-warmup {
+    .text-warmup, .image-warmup {
       color: #d7c6b3;
       font-size: .9rem;
       margin: -.4rem 0 1rem;
     }
 
-    .image-warmup:empty {
+    .text-warmup:empty, .image-warmup:empty {
       display: none;
     }
 
@@ -266,6 +268,7 @@
         <input id="image-input" type="file" accept="image/*" hidden>
         <button class="search-control" type="submit" data-text="search"></button>
       </form>
+      <div id="text-warmup" class="text-warmup" role="status" aria-live="polite"></div>
       <div id="image-warmup" class="image-warmup" role="status" aria-live="polite"></div>
       <div id="selected-file" class="selected-file" aria-live="polite"></div>
       <div class="examples">
@@ -284,6 +287,7 @@
     const queryInput = document.querySelector("#query");
     const imageSearchButton = document.querySelector("#image-search-button");
     const imageInput = document.querySelector("#image-input");
+    const textWarmup = document.querySelector("#text-warmup");
     const imageWarmup = document.querySelector("#image-warmup");
     const selectedFile = document.querySelector("#selected-file");
     const status = document.querySelector("#status");
@@ -296,7 +300,24 @@
     results.setAttribute("aria-label", UI_TEXT.resultsLabel);
     let selectedImage = null;
     let selectedImageUrl = null;
+    let textWarmupStarted = false;
+    let textSearchSucceeded = false;
     let imageWarmupStarted = false;
+
+    function warmupTextSearch() {
+      if (textWarmupStarted) return;
+      textWarmupStarted = true;
+      textWarmup.textContent = UI_TEXT.preparingTextSearch;
+      fetch("/api/warmup-text", { method: "POST" })
+        .then((response) => {
+          if (!response.ok) throw new Error("Text search warmup failed");
+          textWarmup.textContent = "";
+        })
+        .catch((error) => {
+          console.error("Text search warmup failed:", error);
+          if (!textSearchSucceeded) textWarmup.textContent = UI_TEXT.textWarmupFailed;
+        });
+    }
 
     function warmupImageSearch() {
       if (imageWarmupStarted) return;
@@ -392,6 +413,8 @@
           throw new Error("Search request failed");
         }
         showResults(await response.json());
+        textSearchSucceeded = true;
+        textWarmup.textContent = "";
       } catch (error) {
         status.textContent = UI_TEXT.searchFailed;
       }
@@ -452,7 +475,9 @@
         selectedFile.replaceChildren(preview, label);
       }
     });
+    queryInput.addEventListener("focus", warmupTextSearch);
     queryInput.addEventListener("input", () => {
+      warmupTextSearch();
       if (queryInput.value.trim() && selectedImage) clearSelectedImage();
     });
 
