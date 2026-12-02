@@ -20,6 +20,7 @@ class SearchMatch:
     title: str | None
     artist: str | None
     date: str | None
+    image_url: str
     thumbnail_url: str | None
     met_page_url: str | None
     credit_line: str | None
@@ -141,6 +142,7 @@ def _match_from_row(row: Row, score: float) -> SearchMatch:
         title=row["title"],
         artist=row["artist"],
         date=row["date"],
+        image_url=row["image_url"],
         thumbnail_url=row["thumbnail_url"] or row["image_url"],
         met_page_url=row["source_page_url"],
         credit_line=row["credit_line"],

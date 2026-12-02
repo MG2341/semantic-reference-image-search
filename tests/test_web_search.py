@@ -82,9 +82,14 @@ def test_snapshot_preserves_search_results_and_contains_only_metadata(
 ):
     for name, vector in [("first", [1.0, 0.0]), ("second", [0.0, 1.0])]:
         sqlite.insert_embedding(
-            url=f"https://example.com/{name}", label=name, embedding=vector
+            url=f"https://example.com/{name}",
+            label=name,
+            embedding=vector,
+            thumbnail_url=f"https://example.com/{name}-thumbnail",
         )
     expected = search_index([1.0, 0.2], 2, load_search_index())
+    assert expected[0].image_url == "https://example.com/first"
+    assert expected[0].thumbnail_url == "https://example.com/first-thumbnail"
     directory = tmp_path / "snapshot"
     search_snapshot.create_snapshot(sqlite.DB_PATH, directory)
     monkeypatch.setattr(sqlite, "DB_PATH", directory / "metadata.sqlite3")

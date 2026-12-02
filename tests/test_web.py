@@ -31,6 +31,7 @@ def test_search_endpoint_loads_resources_at_startup(monkeypatch):
         title="A painting",
         artist="An artist",
         date="1900",
+        image_url="https://example.com/full.jpg",
         thumbnail_url="https://example.com/thumb.jpg",
         met_page_url="https://example.com/met/7",
         credit_line="Gift",
@@ -96,6 +97,7 @@ def test_search_endpoint_loads_resources_at_startup(monkeypatch):
         "title": "A painting",
         "artist": "An artist",
         "date": "1900",
+        "image_url": "https://example.com/full.jpg",
         "thumbnail_url": "https://example.com/thumb.jpg",
         "met_page_url": "https://example.com/met/7",
         "credit_line": "Gift",
@@ -118,7 +120,7 @@ def test_search_endpoint_loads_resources_at_startup(monkeypatch):
     }
     assert second_response.status_code == 200
     assert image_response.status_code == 200
-    assert image_response.json()[0]["id"] == 7
+    assert image_response.json() == response.json()
     assert calls == {"model": 1, "index": 1, "search": 3}
 
 

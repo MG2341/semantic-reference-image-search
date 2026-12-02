@@ -26,6 +26,33 @@
       resultsCount: (count) => `${count} visual references`,
       defaultImageAlt: "Met collection artwork",
       untitled: "Untitled",
+      viewArtwork: (title) => `View artwork: ${title}`,
+      closeViewer: "Close",
+      originalPage: "View original page",
+      loadingArtwork: "Loading image...",
+      loadingThumbnail: "Loading thumbnail...",
+      showingThumbnail: "The image could not be loaded. Showing the thumbnail instead.",
+      artworkLoadFailed: "The image could not be loaded.",
+      artistLabel: "Artist",
+      dateLabel: "Date",
+      museumLabel: "Museum",
+      objectNameLabel: "Object type",
+      mediumLabel: "Medium",
+      dimensionsLabel: "Dimensions",
+      heightLabel: "Height",
+      widthLabel: "Width",
+      creditLineLabel: "Credit",
+      departmentLabel: "Department",
+      classificationLabel: "Classification",
+      cultureLabel: "Culture",
+      periodLabel: "Period",
+      dynastyLabel: "Dynasty",
+      reignLabel: "Reign",
+      countryLabel: "Country",
+      accessionNumberLabel: "Accession number",
+      publicDomainLabel: "Public domain",
+      yes: "Yes",
+      no: "No",
       museum: (name) => `Museum: ${name}`,
       unknownMuseum: "Unknown museum",
       unknownArtist: "Unknown artist",
@@ -211,6 +238,7 @@
     }
 
     .card {
+      position: relative;
       break-inside: avoid;
       margin: 0 0 1rem;
       overflow: hidden;
@@ -220,9 +248,28 @@
       box-shadow: 0 1rem 2rem #00000022;
     }
 
-    .card a {
+    .card-open {
+      display: block;
+      width: 100%;
+      padding: 0;
+      border-radius: 0;
+      background: transparent;
       color: inherit;
-      text-decoration: none;
+    }
+
+    .card-open:hover {
+      background: transparent;
+    }
+
+    .card-open::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+    }
+
+    .card-open:focus-visible {
+      outline: 3px solid #e0b477;
+      outline-offset: -3px;
     }
 
     .card img {
@@ -246,6 +293,77 @@
       color: #bca995;
       font-size: .9rem;
       line-height: 1.4;
+    }
+
+    .artwork-dialog {
+      width: min(960px, calc(100% - 2rem));
+      max-width: none;
+      max-height: calc(100% - 2rem);
+      padding: 0;
+      border: 1px solid #66564a;
+      border-radius: .45rem;
+      background: #241f1b;
+      color: #f5eee4;
+    }
+
+    .artwork-dialog::backdrop {
+      background: #000c;
+    }
+
+    .artwork-toolbar {
+      display: flex;
+      justify-content: flex-end;
+      padding: .75rem;
+    }
+
+    .artwork-image {
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      min-height: 8rem;
+      padding: 0 1rem;
+      background: #171513;
+    }
+
+    .artwork-image img {
+      display: block;
+      max-width: 100%;
+      max-height: 65vh;
+      width: auto;
+      height: auto;
+      object-fit: contain;
+    }
+
+    .artwork-image img[hidden] {
+      display: none;
+    }
+
+    .artwork-details {
+      padding: 1.25rem;
+      overflow-wrap: anywhere;
+    }
+
+    .artwork-details h2 {
+      margin: 0 0 1rem;
+    }
+
+    .artwork-details dl {
+      display: grid;
+      grid-template-columns: max-content minmax(0, 1fr);
+      gap: .4rem 1rem;
+    }
+
+    .artwork-details dt {
+      color: #bca995;
+    }
+
+    .artwork-details dd {
+      margin: 0;
+    }
+
+    .artwork-details a {
+      color: #e9b879;
     }
 
     @media (max-width: 900px) {
@@ -297,6 +415,21 @@
     </div>
   </main>
 
+  <dialog id="artwork-dialog" class="artwork-dialog" aria-labelledby="artwork-title">
+    <div class="artwork-toolbar">
+      <button id="close-artwork" type="button" data-text="closeViewer" autofocus></button>
+    </div>
+    <div class="artwork-image">
+      <img id="artwork-image" hidden>
+      <p id="artwork-image-status" role="status" aria-live="polite"></p>
+    </div>
+    <div class="artwork-details">
+      <h2 id="artwork-title"></h2>
+      <dl id="artwork-metadata"></dl>
+      <a id="artwork-source" target="_blank" rel="noopener noreferrer" data-text="originalPage"></a>
+    </div>
+  </dialog>
+
   <script>
     const form = document.querySelector("#search-form");
     const queryInput = document.querySelector("#query");
@@ -310,6 +443,13 @@
     const firstResults = document.querySelector("#first-results");
     const additionalResults = document.querySelector("#additional-results");
     const viewMore = document.querySelector("#view-more");
+    const artworkDialog = document.querySelector("#artwork-dialog");
+    const artworkImage = document.querySelector("#artwork-image");
+    const artworkImageStatus = document.querySelector("#artwork-image-status");
+    const artworkTitle = document.querySelector("#artwork-title");
+    const artworkMetadata = document.querySelector("#artwork-metadata");
+    const artworkSource = document.querySelector("#artwork-source");
+    const closeArtwork = document.querySelector("#close-artwork");
     const PAGE_SIZE = 50;
     document.querySelectorAll("[data-text]").forEach((element) => {
       element.textContent = UI_TEXT[element.dataset.text];
@@ -370,15 +510,96 @@
       return match ? match[0] : "";
     }
 
+    function httpUrl(value) {
+      if (typeof value !== "string" || !value.trim()) return null;
+      try {
+        const url = new URL(value);
+        return url.protocol === "https:" || url.protocol === "http:" ? url.href : null;
+      } catch (error) {
+        if (error instanceof TypeError) return null;
+        throw error;
+      }
+    }
+
+    function showArtwork(item) {
+      const title = item.title || UI_TEXT.untitled;
+      artworkTitle.textContent = title;
+      artworkMetadata.replaceChildren();
+      const details = [
+        [UI_TEXT.artistLabel, item.artist],
+        [UI_TEXT.dateLabel, item.date],
+        [UI_TEXT.museumLabel, item.museum],
+        [UI_TEXT.objectNameLabel, item.object_name],
+        [UI_TEXT.mediumLabel, item.medium],
+        [UI_TEXT.dimensionsLabel, item.dimensions],
+        [UI_TEXT.heightLabel, item.height],
+        [UI_TEXT.widthLabel, item.width],
+        [UI_TEXT.creditLineLabel, item.credit_line],
+        [UI_TEXT.departmentLabel, item.department],
+        [UI_TEXT.classificationLabel, item.classification],
+        [UI_TEXT.cultureLabel, item.culture],
+        [UI_TEXT.periodLabel, item.period],
+        [UI_TEXT.dynastyLabel, item.dynasty],
+        [UI_TEXT.reignLabel, item.reign],
+        [UI_TEXT.countryLabel, item.country],
+        [UI_TEXT.accessionNumberLabel, item.accession_number],
+        [UI_TEXT.publicDomainLabel, item.is_public_domain == null
+          ? null : item.is_public_domain ? UI_TEXT.yes : UI_TEXT.no],
+      ];
+      for (const [label, value] of details) {
+        if (value == null || value === "") continue;
+        const term = document.createElement("dt");
+        const description = document.createElement("dd");
+        term.textContent = label;
+        description.textContent = value;
+        artworkMetadata.append(term, description);
+      }
+
+      const sourceUrl = httpUrl(item.met_page_url);
+      artworkSource.hidden = !sourceUrl;
+      if (sourceUrl) artworkSource.href = sourceUrl;
+      else artworkSource.removeAttribute("href");
+
+      artworkImage.onload = null;
+      artworkImage.onerror = null;
+      artworkImage.removeAttribute("src");
+      artworkImage.hidden = true;
+      artworkImage.alt = title;
+      const imageUrl = httpUrl(item.image_url);
+      const thumbnailUrl = httpUrl(item.thumbnail_url);
+      let showingThumbnail = !imageUrl && !!thumbnailUrl;
+      artworkImageStatus.textContent = showingThumbnail
+        ? UI_TEXT.loadingThumbnail : UI_TEXT.loadingArtwork;
+      artworkImage.onload = () => {
+        artworkImage.hidden = false;
+        artworkImageStatus.textContent = showingThumbnail ? UI_TEXT.showingThumbnail : "";
+      };
+      artworkImage.onerror = () => {
+        artworkImage.hidden = true;
+        if (!showingThumbnail && thumbnailUrl && thumbnailUrl !== imageUrl) {
+          showingThumbnail = true;
+          artworkImageStatus.textContent = UI_TEXT.loadingThumbnail;
+          artworkImage.src = thumbnailUrl;
+        } else {
+          artworkImageStatus.textContent = UI_TEXT.artworkLoadFailed;
+        }
+      };
+      if (imageUrl) artworkImage.src = imageUrl;
+      else if (thumbnailUrl) artworkImage.src = thumbnailUrl;
+      else artworkImageStatus.textContent = UI_TEXT.artworkLoadFailed;
+      artworkDialog.showModal();
+    }
+
     function appendResults(items, container) {
       for (const item of items) {
         const card = document.createElement("article");
         card.className = "card";
 
-        const link = document.createElement("a");
-        link.href = item.met_page_url || "#";
-        link.target = "_blank";
-        link.rel = "noopener noreferrer";
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "card-open";
+        button.setAttribute("aria-label", UI_TEXT.viewArtwork(item.title || UI_TEXT.untitled));
+        button.addEventListener("click", () => showArtwork(item));
 
         const image = document.createElement("img");
         image.src = item.thumbnail_url;
@@ -406,8 +627,8 @@
           .join(UI_TEXT.metadataSeparator);
 
         info.append(title, meta);
-        link.append(image, info);
-        card.append(link);
+        button.append(image);
+        card.append(button, info);
         container.append(card);
       }
     }
@@ -449,7 +670,6 @@
         }
         const items = await response.json();
         if (generation === searchGeneration) showResults(items);
-        showResults(await response.json());
         textSearchSucceeded = true;
         textWarmup.textContent = "";
       } catch (error) {
@@ -486,6 +706,20 @@
       status.textContent = UI_TEXT.resultsCount(
         firstResults.childElementCount + additionalResults.childElementCount
       );
+    });
+
+    closeArtwork.addEventListener("click", () => artworkDialog.close());
+    artworkDialog.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        artworkDialog.close();
+      }
+    });
+    artworkDialog.addEventListener("close", () => {
+      if (artworkDialog.open) return;
+      artworkImage.onload = null;
+      artworkImage.onerror = null;
+      artworkImage.removeAttribute("src");
     });
 
     form.addEventListener("submit", (event) => {

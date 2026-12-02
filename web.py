@@ -34,6 +34,7 @@ class SearchResponse(BaseModel):
     title: str | None
     artist: str | None
     date: str | None
+    image_url: str
     thumbnail_url: str | None
     met_page_url: str | None
     credit_line: str | None
@@ -159,6 +160,7 @@ def _to_response(match: SearchMatch) -> SearchResponse:
         title=match.title,
         artist=match.artist,
         date=match.date,
+        image_url=match.image_url,
         thumbnail_url=match.thumbnail_url,
         met_page_url=match.met_page_url,
         credit_line=match.credit_line,

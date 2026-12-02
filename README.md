@@ -39,6 +39,19 @@ from `.env` or the process environment:
 | `QUERY_CACHE_SIZE` | `256` | Number of repeated text queries cached by the ONNX encoder |
 | `SEARCH_SNAPSHOT_DIR` | unset | Folder with the prebuilt `index.npz`, `metadata.sqlite3` and `manifest.json` (see [Database for deployment](#database-for-deployment)). When set, the web app uses it instead of `SQLITE_DB_PATH`; the Docker image sets it. |
 
+## Tests
+
+The viewer tests use Playwright's Chromium browser. After installing the
+development dependencies, install the browser once and run the tests:
+
+```powershell
+python -m playwright install chromium
+python -m pytest
+```
+
+The viewer tests mock search responses and image requests; they do not require
+a database, model download, or access to museum servers.
+
 ## ONNX query encoder
 
 The web server can run the CLIP text tower, and the image tower used for photo
@@ -287,8 +300,10 @@ uvicorn web:app --reload
 ```
 
 Open `http://127.0.0.1:8000/` for the plain JavaScript search page. It
-provides example queries, a responsive image grid, and links to the Met
-collection pages. The page hotlinks the stored `primaryImageSmall` URLs.
+provides example queries and a responsive image grid. Select a thumbnail to
+open the stored image and available artwork details in a dialog, with a link
+to the source page. Images are loaded from their source URLs. If the stored
+image cannot be loaded, the dialog tries the thumbnail and labels it as such.
 
 The model and a normalized NumPy snapshot of stored embeddings are loaded once
 during application startup. Search requests encode the query, rank the
@@ -298,7 +313,11 @@ in-memory vectors, and retrieve metadata for the best matches from SQLite:
 GET http://127.0.0.1:8000/search?q=a+red+flower&k=24
 ```
 
-Each result includes the stored Met metadata and its cosine-similarity score.
+Each result includes the stored artwork metadata and its cosine-similarity
+score. `image_url` is the stored image URL, `thumbnail_url` is the thumbnail
+(or the image URL when no separate thumbnail is stored), and `met_page_url`
+is the source page URL, including for non-Met artworks. Image resolution depends
+on the source.
 For local runs without `SEARCH_SNAPSHOT_DIR`, restart the application after
 ingestion so it rebuilds its in-memory index. When `SEARCH_SNAPSHOT_DIR` is
 set, it loads the precomputed matrix and metadata from that directory instead;
