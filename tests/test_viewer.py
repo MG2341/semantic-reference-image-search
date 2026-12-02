@@ -116,6 +116,28 @@ def test_text_search_opens_image_details_and_restores_focus(page: Page):
     expect(card).to_be_focused()
 
 
+@pytest.mark.parametrize("viewport", [
+    {"width": 1280, "height": 720},
+    {"width": 375, "height": 667},
+])
+def test_backdrop_closes_viewer_without_closing_on_content(page: Page, viewport):
+    page.set_viewport_size(viewport)
+    _open_page(page, [_result()])
+    _search(page)
+    card = page.get_by_role("button", name="View artwork: A painting")
+    card.click()
+    dialog = page.get_by_role("dialog", name="A painting")
+
+    page.locator("#artwork-image").click()
+    expect(dialog).to_be_visible()
+    page.locator("#artwork-title").click()
+    expect(dialog).to_be_visible()
+
+    page.mouse.click(1, 1)
+    expect(dialog).not_to_be_visible()
+    expect(card).to_be_focused()
+
+
 def test_image_search_opens_additional_results_without_repeating_search(page: Page):
     results = [_result(id=i, title=f"Painting {i}") for i in range(1, 52)]
     requests = _open_page(page, results)

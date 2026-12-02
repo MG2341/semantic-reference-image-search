@@ -709,6 +709,14 @@
     });
 
     closeArtwork.addEventListener("click", () => artworkDialog.close());
+    artworkDialog.addEventListener("click", (event) => {
+      if (event.target !== artworkDialog) return;
+      const bounds = artworkDialog.getBoundingClientRect();
+      if (event.clientX < bounds.left || event.clientX >= bounds.right ||
+          event.clientY < bounds.top || event.clientY >= bounds.bottom) {
+        artworkDialog.close();
+      }
+    });
     artworkDialog.addEventListener("keydown", (event) => {
       if (event.key === "Escape") {
         event.preventDefault();
