@@ -6,6 +6,7 @@ class SearchResponse(BaseModel):
     title: str | None
     artist: str | None
     date: str | None
+    image_url: str
     thumbnail_url: str | None
     met_page_url: str | None
     credit_line: str | None
