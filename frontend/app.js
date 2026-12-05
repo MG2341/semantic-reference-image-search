@@ -371,7 +371,9 @@ imageInput.addEventListener("change", () => {
   if (selectedImageUrl) URL.revokeObjectURL(selectedImageUrl);
   selectedImageUrl = URL.createObjectURL(file);
   const preview = document.createElement("img");
-  preview.src = selectedImageUrl;
+  const previewUrl = new URL(selectedImageUrl);
+  if (previewUrl.protocol !== "blob:") return;
+  preview.src = previewUrl.href;
   preview.alt = UI_TEXT.selectedImagePreview(file.name);
   const label = document.createElement("span");
   label.textContent = UI_TEXT.selectedImage(file.name);
