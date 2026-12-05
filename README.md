@@ -302,7 +302,9 @@ uvicorn web:app --reload
 Open `http://127.0.0.1:8000/` for the plain JavaScript search page. It
 provides example queries and a responsive image grid. Select a thumbnail to
 open the stored image and available artwork details in a dialog, with a link
-to the source page. Close it with the Close button, Escape, or a click outside
+to the source page. Use the zoom controls to enlarge or reduce the image and
+scroll the image area when zoomed in; reset returns it to its fitted size.
+Close it with the Close button, Escape, or a click outside
 the dialog. Images are loaded from their source URLs. If the stored
 image cannot be loaded, the dialog tries the thumbnail and labels it as such.
 

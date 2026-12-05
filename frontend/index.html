@@ -40,10 +40,18 @@
 
   <dialog id="artwork-dialog" class="artwork-dialog" aria-labelledby="artwork-title">
     <div class="artwork-toolbar">
+      <div id="artwork-zoom-controls" class="artwork-zoom-controls" role="group">
+        <button id="artwork-zoom-out" type="button" data-text="zoomOut" disabled></button>
+        <span id="artwork-zoom-level" aria-live="polite"></span>
+        <button id="artwork-zoom-in" type="button" data-text="zoomIn" disabled></button>
+        <button id="artwork-zoom-reset" type="button" data-text="resetZoom" disabled></button>
+      </div>
       <button id="close-artwork" type="button" data-text="closeViewer" autofocus></button>
     </div>
     <div class="artwork-image">
-      <img id="artwork-image" hidden>
+      <div id="artwork-image-viewport" class="artwork-image-viewport" role="region" tabindex="0">
+        <img id="artwork-image" hidden>
+      </div>
       <p id="artwork-image-status" role="status" aria-live="polite"></p>
     </div>
     <div class="artwork-details">

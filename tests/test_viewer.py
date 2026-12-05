@@ -96,6 +96,7 @@ def test_text_search_opens_image_details_and_restores_focus(page: Page):
     _open_page(page, [_result()])
     _search(page)
     expect(page.locator("#status")).to_have_text("1 visual references")
+    expect(page.locator(".card")).to_have_text("A painting")
 
     card = page.get_by_role("button", name="View artwork: A painting")
     card.focus()
@@ -155,10 +156,69 @@ def test_image_search_opens_additional_results_without_repeating_search(page: Pa
     expect(page.locator("#status")).to_have_text("50 visual references")
     page.get_by_role("button", name="View more").click()
     expect(page.locator("#status")).to_have_text("51 visual references")
+    expect(page.locator("#additional-results .card")).to_have_text("Painting 51")
     page.get_by_role("button", name="View artwork: Painting 51").click()
     expect(page.get_by_role("dialog", name="Painting 51")).to_be_visible()
+    expect(page.locator("#artwork-metadata dd").first).to_have_text("An artist")
     assert sum(method == "POST" and url.endswith("/search/image?k=100")
                for method, url in requests) == 1
+
+
+def test_untitled_card_shows_its_name_and_details_in_viewer(page: Page):
+    _open_page(page, [_result(title=None)])
+    page.get_by_role("button", name="a stormy sea at night").click()
+    expect(page.locator(".card")).to_have_text("Untitled")
+    page.get_by_role("button", name="View artwork: Untitled").click()
+    expect(page.get_by_role("dialog", name="Untitled")).to_be_visible()
+    expect(page.locator("#artwork-metadata dd").first).to_have_text("An artist")
+
+
+@pytest.mark.parametrize("viewport", [
+    {"width": 1280, "height": 720},
+    {"width": 320, "height": 667},
+])
+def test_zoom_scales_and_scrolls_image_and_resets_for_another_artwork(page: Page, viewport):
+    page.set_viewport_size(viewport)
+    _open_page(page, [_result(), _result(id=8, title="Another painting")])
+    _search(page)
+    page.get_by_role("button", name="View artwork: A painting").click()
+    image = page.locator("#artwork-image")
+    expect(image).to_be_visible()
+    fit_width = image.bounding_box()["width"]
+    expect(page.locator("#artwork-zoom-level")).to_have_text("Zoom: 100%")
+    expect(page.get_by_role("button", name="Reset zoom")).to_be_disabled()
+
+    for _ in range(8):
+        page.get_by_role("button", name="Zoom in").click()
+    expect(page.locator("#artwork-zoom-level")).to_have_text("Zoom: 300%")
+    expect(page.get_by_role("button", name="Zoom in")).to_be_disabled()
+    assert image.bounding_box()["width"] == pytest.approx(fit_width * 3, abs=1)
+    image_viewport = page.locator("#artwork-image-viewport")
+    assert image_viewport.evaluate("(element) => element.scrollHeight > element.clientHeight")
+    if viewport["width"] == 320:
+        assert image_viewport.evaluate("(element) => element.scrollWidth > element.clientWidth")
+        image_viewport.evaluate("(element) => element.scrollLeft = element.scrollWidth")
+        assert image_viewport.evaluate("(element) => element.scrollLeft") > 0
+
+    page.get_by_role("button", name="Zoom out").click()
+    expect(page.locator("#artwork-zoom-level")).to_have_text("Zoom: 275%")
+    page.get_by_role("button", name="Reset zoom").click()
+    assert image.bounding_box()["width"] == pytest.approx(fit_width, abs=1)
+    expect(page.locator("#artwork-zoom-level")).to_have_text("Zoom: 100%")
+    page.get_by_role("button", name="Zoom out").click()
+    page.get_by_role("button", name="Zoom out").click()
+    expect(page.locator("#artwork-zoom-level")).to_have_text("Zoom: 50%")
+    expect(page.get_by_role("button", name="Zoom out")).to_be_disabled()
+    page.get_by_role("button", name="Reset zoom").click()
+    page.get_by_role("button", name="Zoom in").click()
+    page.set_viewport_size({"width": 320, "height": 667})
+    expect(page.locator("#artwork-zoom-level")).to_have_text("Zoom: 125%")
+    resized_width = image_viewport.evaluate("(element) => element.clientWidth")
+    assert image.bounding_box()["width"] == pytest.approx(min(300, resized_width) * 1.25, abs=1)
+    page.get_by_role("button", name="Close", exact=True).click()
+    page.get_by_role("button", name="View artwork: Another painting").click()
+    expect(page.locator("#artwork-zoom-level")).to_have_text("Zoom: 100%")
+    expect(page.get_by_role("button", name="Reset zoom")).to_be_disabled()
 
 
 @pytest.mark.parametrize("image_url", [
@@ -177,6 +237,8 @@ def test_unavailable_image_uses_labeled_thumbnail_on_mobile(page: Page, image_ur
     expect(page.locator("#artwork-image-status")).to_have_text(
         "The image could not be loaded. Showing the thumbnail instead."
     )
+    page.get_by_role("button", name="Zoom in").click()
+    expect(page.locator("#artwork-zoom-level")).to_have_text("Zoom: 125%")
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
     image = page.locator("#artwork-image").bounding_box()
     status = page.locator("#artwork-image-status").bounding_box()
@@ -199,6 +261,7 @@ def test_failed_images_show_error_and_keep_source_link(page: Page, same_url: boo
     page.get_by_role("button", name="View artwork: A painting").click()
     expect(page.locator("#artwork-image-status")).to_have_text("The image could not be loaded.")
     expect(page.locator("#artwork-image")).to_be_hidden()
+    expect(page.get_by_role("button", name="Zoom in")).to_be_disabled()
     expect(page.get_by_role("link", name="View original page")).to_be_visible()
     assert requests.count(("GET", image_url)) - before == 1
 

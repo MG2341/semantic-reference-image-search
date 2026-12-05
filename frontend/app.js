@@ -21,6 +21,12 @@ const UI_TEXT = Object.freeze({
   untitled: "Untitled",
   viewArtwork: (title) => `View artwork: ${title}`,
   closeViewer: "Close",
+  zoomControls: "Image zoom",
+  zoomOut: "Zoom out",
+  zoomIn: "Zoom in",
+  resetZoom: "Reset zoom",
+  zoomLevel: (percent) => `Zoom: ${percent}%`,
+  imageViewport: "Artwork image, scroll when zoomed",
   originalPage: "View original page",
   loadingArtwork: "Loading image...",
   loadingThumbnail: "Loading thumbnail...",
@@ -46,10 +52,6 @@ const UI_TEXT = Object.freeze({
   publicDomainLabel: "Public domain",
   yes: "Yes",
   no: "No",
-  museum: (name) => `Museum: ${name}`,
-  unknownMuseum: "Unknown museum",
-  unknownArtist: "Unknown artist",
-  metadataSeparator: " · ",
   searching: "Searching the collection...",
   searchFailed: "Something went wrong while searching. Please try again.",
   searchingByImage: "Searching by image...",
@@ -74,12 +76,21 @@ const additionalResults = document.querySelector("#additional-results");
 const viewMore = document.querySelector("#view-more");
 const artworkDialog = document.querySelector("#artwork-dialog");
 const artworkImage = document.querySelector("#artwork-image");
+const artworkImageViewport = document.querySelector("#artwork-image-viewport");
 const artworkImageStatus = document.querySelector("#artwork-image-status");
 const artworkTitle = document.querySelector("#artwork-title");
 const artworkMetadata = document.querySelector("#artwork-metadata");
 const artworkSource = document.querySelector("#artwork-source");
 const closeArtwork = document.querySelector("#close-artwork");
+const zoomControls = document.querySelector("#artwork-zoom-controls");
+const zoomOut = document.querySelector("#artwork-zoom-out");
+const zoomIn = document.querySelector("#artwork-zoom-in");
+const zoomReset = document.querySelector("#artwork-zoom-reset");
+const zoomLevel = document.querySelector("#artwork-zoom-level");
 const PAGE_SIZE = 50;
+const MIN_ZOOM = 50;
+const MAX_ZOOM = 300;
+const ZOOM_STEP = 25;
 
 document.querySelectorAll("[data-text]").forEach((element) => {
   element.textContent = UI_TEXT[element.dataset.text];
@@ -87,6 +98,8 @@ document.querySelectorAll("[data-text]").forEach((element) => {
 queryInput.placeholder = UI_TEXT.queryPlaceholder;
 document.querySelector(".examples").setAttribute("aria-label", UI_TEXT.examplesLabel);
 results.setAttribute("aria-label", UI_TEXT.resultsLabel);
+zoomControls.setAttribute("aria-label", UI_TEXT.zoomControls);
+artworkImageViewport.setAttribute("aria-label", UI_TEXT.imageViewport);
 
 let selectedImage = null;
 let selectedImageUrl = null;
@@ -96,6 +109,7 @@ let imageWarmupStarted = false;
 let remainingResults = [];
 let searchGeneration = 0;
 let artworkGeneration = 0;
+let artworkZoom = 100;
 
 function warmupTextSearch() {
   if (textWarmupStarted) return;
@@ -137,11 +151,6 @@ function clearSelectedImage() {
   selectedFile.replaceChildren();
 }
 
-function yearFromDate(date) {
-  const match = date && date.match(/\b\d{4}\b/);
-  return match ? match[0] : "";
-}
-
 function httpUrl(value) {
   if (typeof value !== "string" || !value.trim()) return null;
   try {
@@ -153,8 +162,27 @@ function httpUrl(value) {
   }
 }
 
+function updateArtworkZoom() {
+  const ready = !artworkImage.hidden && artworkImage.naturalWidth > 0;
+  zoomLevel.textContent = UI_TEXT.zoomLevel(artworkZoom);
+  zoomOut.disabled = !ready || artworkZoom <= MIN_ZOOM;
+  zoomIn.disabled = !ready || artworkZoom >= MAX_ZOOM;
+  zoomReset.disabled = !ready || artworkZoom === 100;
+  if (!ready) return;
+
+  const fitWidth = Math.min(
+    artworkImage.naturalWidth,
+    artworkImageViewport.clientWidth,
+    artworkImage.naturalWidth * window.innerHeight * 0.65 / artworkImage.naturalHeight
+  );
+  artworkImage.style.width = `${fitWidth * artworkZoom / 100}px`;
+  artworkImage.style.maxWidth = "none";
+  artworkImage.style.maxHeight = "none";
+}
+
 function showArtwork(item) {
   const generation = ++artworkGeneration;
+  artworkZoom = 100;
   const title = item.title || UI_TEXT.untitled;
   artworkTitle.textContent = title;
   artworkMetadata.replaceChildren();
@@ -197,6 +225,11 @@ function showArtwork(item) {
   artworkImage.onerror = null;
   artworkImage.removeAttribute("src");
   artworkImage.hidden = true;
+  artworkImage.style.width = "";
+  artworkImage.style.maxWidth = "";
+  artworkImage.style.maxHeight = "";
+  artworkImageViewport.scrollTo(0, 0);
+  updateArtworkZoom();
   artworkImage.alt = title;
   const imageUrl = httpUrl(item.image_url);
   const thumbnailUrl = httpUrl(item.thumbnail_url);
@@ -206,6 +239,7 @@ function showArtwork(item) {
   artworkImage.onload = () => {
     if (generation !== artworkGeneration) return;
     artworkImage.hidden = false;
+    updateArtworkZoom();
     artworkImageStatus.textContent = showingThumbnail ? UI_TEXT.showingThumbnail : "";
   };
   artworkImage.onerror = () => {
@@ -246,18 +280,7 @@ function appendResults(items, container) {
     const title = document.createElement("h2");
     title.className = "card-title";
     title.textContent = item.title || UI_TEXT.untitled;
-    const meta = document.createElement("div");
-    meta.className = "card-meta";
-    meta.textContent = [
-      item.museum ? UI_TEXT.museum(item.museum) : UI_TEXT.unknownMuseum,
-      item.artist || UI_TEXT.unknownArtist,
-      yearFromDate(item.date),
-      item.object_name,
-      item.medium,
-      item.dimensions,
-    ].filter(Boolean).join(UI_TEXT.metadataSeparator);
-
-    info.append(title, meta);
+    info.append(title);
     button.append(image);
     card.append(button, info);
     container.append(card);
@@ -328,6 +351,22 @@ viewMore.addEventListener("click", () => {
   status.textContent = UI_TEXT.resultsCount(
     firstResults.childElementCount + additionalResults.childElementCount
   );
+});
+
+zoomOut.addEventListener("click", () => {
+  artworkZoom = Math.max(MIN_ZOOM, artworkZoom - ZOOM_STEP);
+  updateArtworkZoom();
+});
+zoomIn.addEventListener("click", () => {
+  artworkZoom = Math.min(MAX_ZOOM, artworkZoom + ZOOM_STEP);
+  updateArtworkZoom();
+});
+zoomReset.addEventListener("click", () => {
+  artworkZoom = 100;
+  updateArtworkZoom();
+});
+window.addEventListener("resize", () => {
+  if (artworkDialog.open) updateArtworkZoom();
 });
 
 closeArtwork.addEventListener("click", () => artworkDialog.close());
