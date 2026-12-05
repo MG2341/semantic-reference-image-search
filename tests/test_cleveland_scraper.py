@@ -1,4 +1,4 @@
-from app.scraping import cleveland
+from backend.ingestion import cleveland
 
 
 class _Response:

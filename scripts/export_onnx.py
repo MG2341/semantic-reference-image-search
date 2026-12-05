@@ -18,7 +18,7 @@ from _common import ROOT
 from huggingface_hub import hf_hub_download
 from transformers import CLIPTextModelWithProjection, CLIPVisionModelWithProjection
 
-from app.config import MODEL_NAME, MODEL_REVISION
+from backend.config import MODEL_NAME, MODEL_REVISION
 
 OPSET = 17
 

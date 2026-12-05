@@ -8,7 +8,7 @@ from urllib.parse import urlparse
 
 import requests
 
-from app.scraping.models import ScrapedImage, SourceType
+from backend.ingestion.models import ScrapedImage, SourceType
 
 USER_AGENT = "reference-image-searcher/0.1"
 

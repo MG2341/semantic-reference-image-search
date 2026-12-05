@@ -1,4 +1,4 @@
-from app.scraping import met
+from backend.ingestion import met
 
 
 class _Response:

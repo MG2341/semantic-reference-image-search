@@ -1,6 +1,6 @@
 import pytest
 
-from app.services.search_service import normalize_embedding
+from backend.search.search_service import normalize_embedding
 
 
 def test_normalize_embedding_rejects_zero_vector():

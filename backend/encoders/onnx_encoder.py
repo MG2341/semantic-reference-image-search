@@ -1,7 +1,7 @@
 """CLIP encoders backed by ONNX Runtime (no PyTorch or Transformers).
 
 Exposes get_text_embedding / get_image_embedding with the same call shape as
-app.services.embedding_service: (model, processor, input) -> float32 array of
+backend.encoders.torch_encoder: (model, processor, input) -> float32 array of
 shape (1, dimensions), L2-normalized. The files come from scripts/export_onnx.py.
 """
 from __future__ import annotations
@@ -18,7 +18,7 @@ from numpy.typing import NDArray
 from PIL import Image
 from tokenizers import Tokenizer
 
-from app.startup_log import log
+from backend.startup_log import log
 
 MAX_TEXT_TOKENS = 77
 

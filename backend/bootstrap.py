@@ -4,7 +4,7 @@ import sqlite3
 from collections.abc import Callable
 from typing import Any, NamedTuple
 
-from app.config import (
+from backend.config import (
     ENCODER,
     MODEL_NAME,
     MODEL_REVISION,
@@ -12,7 +12,7 @@ from app.config import (
     QUERY_CACHE_SIZE,
     SEARCH_SNAPSHOT_DIR,
 )
-from app.db.sqlite import init_db
+from backend.storage.sqlite import init_db
 
 
 def _image_already_loaded() -> None:
@@ -32,7 +32,7 @@ class Encoder(NamedTuple):
 
 def load_encoder(kind: str = ENCODER) -> Encoder:
     if kind == "onnx":
-        from app.services import onnx_encoder
+        from backend.encoders import onnx_encoder
 
         model, processor = onnx_encoder.load_onnx_encoder(
             ONNX_MODEL_DIR, MODEL_NAME, MODEL_REVISION, QUERY_CACHE_SIZE
@@ -46,14 +46,14 @@ def load_encoder(kind: str = ENCODER) -> Encoder:
             model.warmup_image,
         )
     if kind == "torch":
-        from app.services import embedding_service
+        from backend.encoders import torch_encoder
 
         model, processor = load_clip_model()
         return Encoder(
             model,
             processor,
-            embedding_service.get_text_embedding,
-            embedding_service.get_image_embedding,
+            torch_encoder.get_text_embedding,
+            torch_encoder.get_image_embedding,
         )
     raise ValueError(f"ENCODER must be 'onnx' or 'torch', got {kind!r}")
 

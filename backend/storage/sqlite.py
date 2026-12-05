@@ -6,8 +6,8 @@ import sqlite3
 from collections.abc import Sequence
 from contextlib import closing
 
-from app.config import MODEL_NAME, MODEL_REVISION, SQLITE_DB_PATH
-from app.domain.models import DEFAULT_SOURCE_INSTITUTION
+from backend.config import MODEL_NAME, MODEL_REVISION, SQLITE_DB_PATH
+from backend.domain.models import DEFAULT_SOURCE_INSTITUTION
 
 DB_PATH = SQLITE_DB_PATH
 DEFAULT_SOURCE_TYPE = "unknown"

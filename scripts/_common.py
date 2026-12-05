@@ -13,7 +13,7 @@ TOP_K = 10
 
 
 def top_ids(indexes, vector, k: int = TOP_K) -> list[int]:
-    """Rank like app.web_search.search_index, without the metadata lookup."""
+    """Rank like backend.search.index.search_index, without the metadata lookup."""
     query = np.asarray(vector, dtype=np.float32)
     query = query / np.linalg.norm(query)
     index = indexes[len(query)]

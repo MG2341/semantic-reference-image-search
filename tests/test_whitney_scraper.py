@@ -1,4 +1,4 @@
-from app.scraping import whitney
+from backend.ingestion import whitney
 
 
 class _Response:
