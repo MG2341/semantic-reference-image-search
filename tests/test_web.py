@@ -2,6 +2,7 @@ from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
 from threading import Event
 
+import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
@@ -31,6 +32,7 @@ def test_search_endpoint_loads_resources_at_startup(monkeypatch):
         title="A painting",
         artist="An artist",
         date="1900",
+        image_url="https://example.com/full.jpg",
         thumbnail_url="https://example.com/thumb.jpg",
         met_page_url="https://example.com/met/7",
         credit_line="Gift",
@@ -105,6 +107,7 @@ def test_search_endpoint_loads_resources_at_startup(monkeypatch):
         "title": "A painting",
         "artist": "An artist",
         "date": "1900",
+        "image_url": "https://example.com/full.jpg",
         "thumbnail_url": "https://example.com/thumb.jpg",
         "met_page_url": "https://example.com/met/7",
         "credit_line": "Gift",
@@ -127,7 +130,7 @@ def test_search_endpoint_loads_resources_at_startup(monkeypatch):
     }
     assert second_response.status_code == 200
     assert image_response.status_code == 200
-    assert image_response.json()[0]["id"] == 7
+    assert image_response.json() == response.json()
     assert calls == {"model": 1, "index": 1, "search": 3}
 
 
@@ -145,18 +148,19 @@ def test_image_search_rejects_non_image_upload(monkeypatch):
     assert response.status_code == 415
 
 
-def test_image_warmup_waits_until_ready(monkeypatch):
+@pytest.mark.parametrize("kind", ["text", "image"])
+def test_warmup_waits_until_ready(monkeypatch, kind):
     entered = Event()
     release = Event()
     encoder = _fake_encoder()._replace(
-        warmup_image=lambda: (entered.set(), release.wait(timeout=5))
+        **{f"warmup_{kind}": lambda: (entered.set(), release.wait(timeout=5))}
     )
     monkeypatch.setattr(web, "initialize_database", lambda: None)
     monkeypatch.setattr(web, "load_encoder", lambda: encoder)
     monkeypatch.setattr(web, "load_search_index", lambda: {})
 
     with TestClient(web.app) as client, ThreadPoolExecutor(max_workers=1) as pool:
-        future = pool.submit(client.post, "/api/warmup-image")
+        future = pool.submit(client.post, f"/api/warmup-{kind}")
         try:
             assert entered.wait(timeout=5)
             assert not future.done()
@@ -165,34 +169,38 @@ def test_image_warmup_waits_until_ready(monkeypatch):
         assert future.result(timeout=5).status_code == 204
 
 
-def test_image_warmup_rate_limit_expires(monkeypatch):
+@pytest.mark.parametrize("kind", ["text", "image"])
+def test_warmup_rate_limit_expires(monkeypatch, kind):
     calls = []
-    encoder = _fake_encoder()._replace(warmup_image=lambda: calls.append(1))
+    encoder = _fake_encoder()._replace(**{f"warmup_{kind}": lambda: calls.append(1)})
     monkeypatch.setattr(web, "initialize_database", lambda: None)
     monkeypatch.setattr(web, "load_encoder", lambda: encoder)
     monkeypatch.setattr(web, "load_search_index", lambda: {})
     monkeypatch.setattr(routes, "WARMUP_LIMIT", 2)
 
     with TestClient(web.app) as client:
-        assert client.post("/api/warmup-image").status_code == 204
-        assert client.post("/api/warmup-image").status_code == 204
-        limited = client.post("/api/warmup-image")
+        assert client.post(f"/api/warmup-{kind}").status_code == 204
+        assert client.post(f"/api/warmup-{kind}").status_code == 204
+        limited = client.post(f"/api/warmup-{kind}")
         assert limited.status_code == 429
         assert int(limited.headers["Retry-After"]) > 0
         assert len(calls) == 2
+        other_kind = "image" if kind == "text" else "text"
+        assert client.post(f"/api/warmup-{other_kind}").status_code == 204
         monkeypatch.setattr(routes, "WARMUP_WINDOW_SECONDS", 0)
-        assert client.post("/api/warmup-image").status_code == 204
-        assert len(calls) == 3
+        assert client.post(f"/api/warmup-{kind}").status_code == 204
+        assert len(calls) == 4
 
 
-def test_image_warmup_surfaces_load_failure(monkeypatch):
+@pytest.mark.parametrize("kind", ["text", "image"])
+def test_warmup_surfaces_load_failure(monkeypatch, kind):
     def fail():
         raise RuntimeError("model load failed")
 
-    encoder = _fake_encoder()._replace(warmup_image=fail)
+    encoder = _fake_encoder()._replace(**{f"warmup_{kind}": fail})
     monkeypatch.setattr(web, "initialize_database", lambda: None)
     monkeypatch.setattr(web, "load_encoder", lambda: encoder)
     monkeypatch.setattr(web, "load_search_index", lambda: {})
 
     with TestClient(web.app, raise_server_exceptions=False) as client:
-        assert client.post("/api/warmup-image").status_code == 500
+        assert client.post(f"/api/warmup-{kind}").status_code == 500

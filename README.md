@@ -39,13 +39,28 @@ from `.env` or the process environment:
 | `QUERY_CACHE_SIZE` | `256` | Number of repeated text queries cached by the ONNX encoder |
 | `SEARCH_SNAPSHOT_DIR` | unset | Folder with the prebuilt `index.npz`, `metadata.sqlite3` and `manifest.json` (see [Database for deployment](#database-for-deployment)). When set, the web app uses it instead of `SQLITE_DB_PATH`; the Docker image sets it. |
 
+## Tests
+
+The viewer tests use Playwright's Chromium browser. After installing the
+development dependencies, install the browser once and run the tests:
+
+```powershell
+python -m playwright install chromium
+python -m pytest
+```
+
+The viewer tests mock search responses and image requests; they do not require
+a database, model download, or access to museum servers.
+
 ## ONNX query encoder
 
 The web server can run the CLIP text tower, and the image tower used for photo
 search, with ONNX Runtime instead of PyTorch. The model is the same
 (`CLIP_MODEL_NAME` at `CLIP_MODEL_REVISION`), so the stored vectors stay valid.
 Startup fails if the ONNX model, the search snapshot, and the configuration
-name different models. The image tower loads on the first photo search.
+name different models. Both towers load on first use: the page starts the
+text tower when the search field receives focus, and starts the image tower
+when the image picker opens. A search also loads its tower if needed.
 
 ```powershell
 # 1. Record what the current PyTorch encoder returns (before changing anything)
@@ -66,7 +81,7 @@ int8 quantization changed results too much (mean cosine 0.90), so float32 is use
 
 ### Before and after
 
-Measured on the development Windows machine, running `uvicorn web:app` with
+Measured before lazy text loading on the development Windows machine, running `uvicorn web:app` with
 1 worker. The size rows are the Python packages and model files; they are a
 proxy, not the Docker image size (run `docker images` after building for that).
 
@@ -285,8 +300,11 @@ uvicorn web:app --reload
 ```
 
 Open `http://127.0.0.1:8000/` for the plain JavaScript search page. It
-provides example queries, a responsive image grid, and links to the Met
-collection pages. The page hotlinks the stored `primaryImageSmall` URLs.
+provides example queries and a responsive image grid. Select a thumbnail to
+open the stored image and available artwork details in a dialog, with a link
+to the source page. Close it with the Close button, Escape, or a click outside
+the dialog. Images are loaded from their source URLs. If the stored
+image cannot be loaded, the dialog tries the thumbnail and labels it as such.
 
 The model and a normalized NumPy snapshot of stored embeddings are loaded once
 during application startup. Search requests encode the query, rank the
@@ -296,7 +314,11 @@ in-memory vectors, and retrieve metadata for the best matches from SQLite:
 GET http://127.0.0.1:8000/search?q=a+red+flower&k=24
 ```
 
-Each result includes the stored Met metadata and its cosine-similarity score.
+Each result includes the stored artwork metadata and its cosine-similarity
+score. `image_url` is the stored image URL, `thumbnail_url` is the thumbnail
+(or the image URL when no separate thumbnail is stored), and `met_page_url`
+is the source page URL, including for non-Met artworks. Image resolution depends
+on the source.
 For local runs without `SEARCH_SNAPSHOT_DIR`, restart the application after
 ingestion so it rebuilds its in-memory index. When `SEARCH_SNAPSHOT_DIR` is
 set, it loads the precomputed matrix and metadata from that directory instead;
@@ -317,15 +339,17 @@ For either search type, the page displays the first 50 results and offers a
 View more button to show up to 50 additional results when available. It
 requests up to 100 results once; clicking the button does not repeat the search.
 
-When the image picker is opened, the page also sends one
-`POST /api/warmup-image` request per page view. It waits for the image encoder
-to load without delaying the picker or upload. Successful warmup returns 204;
-load failures return an error, and normal image search can still try to load
-the encoder. The endpoint permits 30 requests per minute per server process;
-excess requests return 429 with `Retry-After`. This in-memory limit is shared
+When the search field receives focus, the page sends one `POST /api/warmup-text`
+request per page view, allowing the text encoder to load while the user types.
+Similarly, opening the image picker sends one `POST /api/warmup-image` request.
+These requests do not block typing or the picker. Successful warmup returns
+204; load failures return an error, and normal search can still try to load
+the encoder. Each endpoint permits 30 requests per minute per server process;
+excess requests return 429 with `Retry-After`. Each in-memory limit is shared
 by all visitors on an instance and is not a distributed rate limit. With Cloud
-Run concurrency set to 1, the warmup can occupy the only request slot, so use
-concurrency of at least 2 if users may search before warmup completes.
+Run concurrency set to 1, warmup can occupy the only request slot, delaying a
+search or another visitor until it finishes. If traffic reaches another
+instance, that instance must load its own model.
 
 ## Architecture
 

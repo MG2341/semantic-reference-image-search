@@ -18,6 +18,7 @@
         <input id="image-input" type="file" accept="image/*" hidden>
         <button class="search-control" type="submit" data-text="search"></button>
       </form>
+      <div id="text-warmup" class="text-warmup" role="status" aria-live="polite"></div>
       <div id="image-warmup" class="image-warmup" role="status" aria-live="polite"></div>
       <div id="selected-file" class="selected-file" aria-live="polite"></div>
       <div class="examples">
@@ -37,6 +38,20 @@
     </div>
   </main>
 
+  <dialog id="artwork-dialog" class="artwork-dialog" aria-labelledby="artwork-title">
+    <div class="artwork-toolbar">
+      <button id="close-artwork" type="button" data-text="closeViewer" autofocus></button>
+    </div>
+    <div class="artwork-image">
+      <img id="artwork-image" hidden>
+      <p id="artwork-image-status" role="status" aria-live="polite"></p>
+    </div>
+    <div class="artwork-details">
+      <h2 id="artwork-title"></h2>
+      <dl id="artwork-metadata"></dl>
+      <a id="artwork-source" target="_blank" rel="noopener noreferrer" data-text="originalPage"></a>
+    </div>
+  </dialog>
 
 </body>
 </html>

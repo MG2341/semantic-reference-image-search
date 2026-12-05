@@ -1,0 +1,257 @@
+from pathlib import Path
+from urllib.parse import urlparse
+
+import pytest
+from playwright.sync_api import Browser, Page, Route, expect, sync_playwright
+
+PAGE_HTML = Path(__file__).resolve().parents[1] / "frontend" / "index.html"
+FRONTEND_DIR = PAGE_HTML.parent
+IMAGE = (
+    '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="200">'
+    '<rect width="300" height="200" fill="#98714e"/></svg>'
+)
+
+
+@pytest.fixture(scope="session")
+def browser():
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        yield browser
+        browser.close()
+
+
+@pytest.fixture
+def page(browser: Browser):
+    context = browser.new_context()
+    yield context.new_page()
+    context.close()
+
+
+def _result(**overrides):
+    return {
+        "id": 7,
+        "title": "A painting",
+        "artist": "An artist",
+        "date": "circa 1890-1900",
+        "image_url": "https://images.example.test/full.svg",
+        "thumbnail_url": "https://images.example.test/thumb.svg",
+        "met_page_url": "https://museum.example.test/artwork/7",
+        "museum": "Example museum",
+        "object_name": "Painting",
+        "medium": "Oil",
+        "dimensions": "50 x 60 cm",
+        "height": "50",
+        "width": "60",
+        "credit_line": "A gift",
+        "department": "Art",
+        "classification": "Painting",
+        "culture": "French",
+        "period": "Modern",
+        "dynasty": "A dynasty",
+        "reign": "A reign",
+        "country": "France",
+        "accession_number": "2020.1",
+        "is_public_domain": False,
+        "score": 1.0,
+        **overrides,
+    }
+
+
+def _open_page(page: Page, results: list[dict], failed_images: set[str] | None = None):
+    requests = []
+    failed_images = failed_images or set()
+
+    def handle(route: Route):
+        request = route.request
+        requests.append((request.method, request.url))
+        url = urlparse(request.url)
+        if url.netloc == "viewer.example.test" and url.path == "/":
+            route.fulfill(content_type="text/html", body=PAGE_HTML.read_text(encoding="utf-8"))
+        elif url.netloc == "viewer.example.test" and url.path in {
+            "/static/app.js", "/static/styles.css"
+        }:
+            asset = FRONTEND_DIR / url.path.removeprefix("/static/")
+            content_type = "text/javascript" if asset.suffix == ".js" else "text/css"
+            route.fulfill(content_type=content_type, body=asset.read_text(encoding="utf-8"))
+        elif url.netloc == "viewer.example.test" and url.path.startswith("/api/warmup-"):
+            route.fulfill(status=204)
+        elif url.netloc == "viewer.example.test" and url.path in {"/search", "/search/image"}:
+            route.fulfill(json=results)
+        elif url.netloc == "images.example.test" and request.url not in failed_images:
+            route.fulfill(content_type="image/svg+xml", body=IMAGE)
+        else:
+            route.abort()
+
+    page.route("**/*", handle)
+    page.goto("https://viewer.example.test/")
+    return requests
+
+
+def _search(page: Page):
+    page.get_by_role("button", name="a stormy sea at night").click()
+    expect(page.get_by_role("button", name="View artwork: A painting")).to_be_visible()
+
+
+def test_text_search_opens_image_details_and_restores_focus(page: Page):
+    _open_page(page, [_result()])
+    _search(page)
+    expect(page.locator("#status")).to_have_text("1 visual references")
+
+    card = page.get_by_role("button", name="View artwork: A painting")
+    card.focus()
+    page.keyboard.press("Enter")
+    dialog = page.get_by_role("dialog", name="A painting")
+    expect(dialog).to_be_visible()
+    expect(dialog.get_by_role("img", name="A painting")).to_have_attribute(
+        "src", "https://images.example.test/full.svg"
+    )
+    expect(page.locator("#artwork-image-status")).to_be_empty()
+    expect(page.locator("#artwork-metadata dd")).to_have_text(
+        [
+            "An artist", "circa 1890-1900", "Example museum", "Painting", "Oil",
+            "50 x 60 cm", "50", "60", "A gift", "Art", "Painting", "French",
+            "Modern", "A dynasty", "A reign", "France", "2020.1", "No",
+        ]
+    )
+    source = dialog.get_by_role("link", name="View original page")
+    expect(source).to_have_attribute("href", "https://museum.example.test/artwork/7")
+    expect(source).to_have_attribute("target", "_blank")
+    expect(source).to_have_attribute("rel", "noopener noreferrer")
+
+    page.keyboard.press("Escape")
+    expect(dialog).not_to_be_visible()
+    expect(card).to_be_focused()
+
+
+@pytest.mark.parametrize("viewport", [
+    {"width": 1280, "height": 720},
+    {"width": 375, "height": 667},
+])
+def test_backdrop_closes_viewer_without_closing_on_content(page: Page, viewport):
+    page.set_viewport_size(viewport)
+    _open_page(page, [_result()])
+    _search(page)
+    card = page.get_by_role("button", name="View artwork: A painting")
+    card.click()
+    dialog = page.get_by_role("dialog", name="A painting")
+
+    page.locator("#artwork-image").click()
+    expect(dialog).to_be_visible()
+    page.locator("#artwork-title").click()
+    expect(dialog).to_be_visible()
+
+    page.mouse.click(1, 1)
+    expect(dialog).not_to_be_visible()
+    expect(card).to_be_focused()
+
+
+def test_image_search_opens_additional_results_without_repeating_search(page: Page):
+    results = [_result(id=i, title=f"Painting {i}") for i in range(1, 52)]
+    requests = _open_page(page, results)
+    page.locator("#image-input").set_input_files(
+        {"name": "reference.png", "mimeType": "image/png", "buffer": b"test"}
+    )
+    page.get_by_role("button", name="Search", exact=True).click()
+    expect(page.locator("#status")).to_have_text("50 visual references")
+    page.get_by_role("button", name="View more").click()
+    expect(page.locator("#status")).to_have_text("51 visual references")
+    page.get_by_role("button", name="View artwork: Painting 51").click()
+    expect(page.get_by_role("dialog", name="Painting 51")).to_be_visible()
+    assert sum(method == "POST" and url.endswith("/search/image?k=100")
+               for method, url in requests) == 1
+
+
+@pytest.mark.parametrize("image_url", [
+    "https://images.example.test/broken.svg",
+    "javascript:alert(1)",
+])
+def test_unavailable_image_uses_labeled_thumbnail_on_mobile(page: Page, image_url: str):
+    page.set_viewport_size({"width": 375, "height": 667})
+    _open_page(page, [_result(image_url=image_url)], {image_url})
+    _search(page)
+    page.get_by_role("button", name="View artwork: A painting").click()
+    expect(page.locator("#artwork-image")).to_be_visible()
+    expect(page.locator("#artwork-image")).to_have_attribute(
+        "src", "https://images.example.test/thumb.svg"
+    )
+    expect(page.locator("#artwork-image-status")).to_have_text(
+        "The image could not be loaded. Showing the thumbnail instead."
+    )
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    image = page.locator("#artwork-image").bounding_box()
+    status = page.locator("#artwork-image-status").bounding_box()
+    assert image is not None and status is not None
+    assert status["y"] >= image["y"] + image["height"]
+
+
+@pytest.mark.parametrize("same_url", [False, True])
+def test_failed_images_show_error_and_keep_source_link(page: Page, same_url: bool):
+    image_url = "https://images.example.test/broken-full.svg"
+    thumbnail_url = image_url if same_url else "https://images.example.test/broken-thumb.svg"
+    requests = _open_page(
+        page,
+        [_result(image_url=image_url, thumbnail_url=thumbnail_url)],
+        {image_url, thumbnail_url},
+    )
+    _search(page)
+    page.wait_for_load_state("networkidle")
+    before = requests.count(("GET", image_url))
+    page.get_by_role("button", name="View artwork: A painting").click()
+    expect(page.locator("#artwork-image-status")).to_have_text("The image could not be loaded.")
+    expect(page.locator("#artwork-image")).to_be_hidden()
+    expect(page.get_by_role("link", name="View original page")).to_be_visible()
+    assert requests.count(("GET", image_url)) - before == 1
+
+
+def test_rapid_reopening_keeps_the_new_image(page: Page):
+    _open_page(page, [
+        _result(),
+        _result(id=8, title="Another painting", image_url="https://images.example.test/new.svg"),
+    ])
+    _search(page)
+    page.evaluate("""() => new Promise(resolve => {
+        const cards = document.querySelectorAll(".card-open");
+        const dialog = document.querySelector("#artwork-dialog");
+        dialog.addEventListener("close", resolve, {once: true});
+        cards[0].click();
+        dialog.close();
+        cards[1].click();
+    })""")
+    expect(page.get_by_role("dialog", name="Another painting")).to_be_visible()
+    expect(page.locator("#artwork-image")).to_be_visible()
+    expect(page.locator("#artwork-image")).to_have_attribute(
+        "src", "https://images.example.test/new.svg"
+    )
+
+
+def test_unsafe_source_and_missing_metadata_are_not_displayed(page: Page):
+    _open_page(page, [_result(
+        title="<img src=x onerror=alert(1)>",
+        image_url="javascript:alert(1)",
+        thumbnail_url=None,
+        met_page_url="javascript:alert(1)",
+        artist=None,
+        date=None,
+        museum=None,
+        object_name=None,
+        medium=None,
+        dimensions=None,
+        height=None,
+        width=None,
+        credit_line=None,
+        department=None,
+        classification=None,
+        culture=None,
+        period=None,
+        dynasty=None,
+        reign=None,
+        country=None,
+        accession_number=None,
+        is_public_domain=None,
+    )])
+    page.get_by_role("button", name="a stormy sea at night").click()
+    page.get_by_role("button", name="View artwork: <img src=x onerror=alert(1)>").click()
+    expect(page.locator("#artwork-title")).to_have_text("<img src=x onerror=alert(1)>")
+    expect(page.locator("#artwork-source")).to_be_hidden()
+    expect(page.locator("#artwork-metadata dt")).to_have_count(0)
+    expect(page.locator("#artwork-image-status")).to_have_text("The image could not be loaded.")

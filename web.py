@@ -27,6 +27,7 @@ async def lifespan(app: FastAPI):
     initialize_database()
     app.state.encoder = load_encoder()
     app.state.warmup_requests = deque()
+    app.state.text_warmup_requests = deque()
     app.state.warmup_rate_lock = threading.Lock()
     print("Loading search embeddings...", flush=True)
     app.state.search_index = (
