@@ -81,9 +81,9 @@ jobs:
           import json
           from pathlib import Path
           from PIL import Image
-          from app.bootstrap import load_encoder
-          from app.search_snapshot import _sha256, check_model_matches_snapshot, load_snapshot
-          from app.web_search import search_index
+          from backend.bootstrap import load_encoder
+          from backend.search.search_snapshot import _sha256, check_model_matches_snapshot, load_snapshot
+          from backend.search.index import search_index
 
           model_dir = Path("/app/onnx_model")
           snapshot_dir = Path("/app/search_snapshot")
