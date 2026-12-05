@@ -8,9 +8,9 @@ import onnxruntime as ort
 import pytest
 from PIL import Image
 
-from app.search_snapshot import check_model_matches_snapshot
-from app.services import onnx_encoder
-from app.services.onnx_encoder import OnnxModel, OnnxProcessor, load_onnx_encoder
+from backend.encoders import onnx_encoder
+from backend.encoders.onnx_encoder import OnnxModel, OnnxProcessor, load_onnx_encoder
+from backend.search.search_snapshot import check_model_matches_snapshot
 
 
 def _write_manifest(directory, name="openai/clip-vit-base-patch32", revision="main"):

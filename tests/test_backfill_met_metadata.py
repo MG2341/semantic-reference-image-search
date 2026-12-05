@@ -1,4 +1,26 @@
-import backfill_met_metadata as backfill
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from scripts import backfill_met_metadata as backfill
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+@pytest.mark.parametrize(
+    "script", [ROOT / "backfill_met_metadata.py", ROOT / "scripts" / "backfill_met_metadata.py"]
+)
+def test_backfill_entrypoint_help_from_another_directory(script, tmp_path):
+    result = subprocess.run(
+        [sys.executable, str(script), "--help"],
+        cwd=tmp_path,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    assert "--retries" in result.stdout
 
 
 def test_backfill_metadata_updates_existing_met_record(monkeypatch):

@@ -9,9 +9,9 @@ from sqlite3 import Connection, Row
 import numpy as np
 from numpy.typing import NDArray
 
-from app.config import MODEL_NAME, MODEL_REVISION
-from app.db.sqlite import get_connection
-from app.services.search_service import normalize_embedding
+from backend.config import MODEL_NAME, MODEL_REVISION
+from backend.search.search_service import normalize_embedding
+from backend.storage.sqlite import get_connection
 
 
 @dataclass(frozen=True)

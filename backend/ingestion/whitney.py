@@ -8,7 +8,7 @@ from urllib.parse import parse_qs, urlparse
 
 import requests
 
-from app.scraping.models import ScrapedImage
+from backend.ingestion.models import ScrapedImage
 
 WHITNEY_API_URL = "https://whitney.org/api/artworks"
 WHITNEY_SOURCE_INSTITUTION = "Whitney Museum of American Art"

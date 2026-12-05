@@ -5,11 +5,12 @@ from collections.abc import Callable, Sequence
 
 import requests
 
-from app.config import MODEL_NAME, MODEL_REVISION
-from app.db.sqlite import existing_embedding_urls
-from app.scraping.models import ScrapedImage
-from app.services.embedding_service import download_image, get_image_embedding
-from app.services.storage_service import save_image_record_embedding
+from backend.config import MODEL_NAME, MODEL_REVISION
+from backend.encoders.torch_encoder import get_image_embedding
+from backend.ingestion.downloader import download_image
+from backend.ingestion.models import ScrapedImage
+from backend.storage.sqlite import existing_embedding_urls
+from backend.storage.storage_service import save_image_record_embedding
 
 ProgressCallback = Callable[[int, int, int], None]
 PROGRESS_INTERVAL_SECONDS = 60.0
@@ -36,7 +37,7 @@ def process_images(
     if not pending:
         return 0
 
-    from app.bootstrap import load_clip_model
+    from backend.bootstrap import load_clip_model
 
     model, processor = load_clip_model()
     saved_count = 0

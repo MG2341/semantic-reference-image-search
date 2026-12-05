@@ -1,6 +1,6 @@
-from app import bootstrap
-from app.domain.models import ImageRecord
-from app.services import ingestion_service
+from backend import bootstrap
+from backend.domain.models import ImageRecord
+from backend.ingestion import ingestion_service
 
 
 def test_process_images_skips_known_and_duplicate_urls(monkeypatch):

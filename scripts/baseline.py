@@ -16,9 +16,9 @@ OUTPUT = ROOT / "baseline"
 
 
 def main() -> None:
-    from app.bootstrap import load_clip_model
-    from app.search_snapshot import load_snapshot
-    from app.services.embedding_service import get_text_embedding
+    from backend.bootstrap import load_clip_model
+    from backend.encoders.torch_encoder import get_text_embedding
+    from backend.search.search_snapshot import load_snapshot
 
     indexes = load_snapshot(ROOT / "search_snapshot")
     model, processor = load_clip_model()

@@ -1,6 +1,6 @@
 import pytest
 
-from app import bootstrap
+from backend import bootstrap
 
 
 def test_initialize_database_uses_local_database(monkeypatch):
@@ -20,3 +20,17 @@ def test_snapshot_mode_does_not_initialize(monkeypatch):
         lambda: pytest.fail("Snapshot mode must not initialize the database"),
     )
     bootstrap.initialize_database()
+
+
+def test_torch_encoder_uses_extracted_adapter(monkeypatch):
+    from backend.encoders import torch_encoder
+
+    model, processor = object(), object()
+    monkeypatch.setattr(bootstrap, "load_clip_model", lambda: (model, processor))
+
+    encoder = bootstrap.load_encoder("torch")
+
+    assert encoder.model is model
+    assert encoder.processor is processor
+    assert encoder.get_text_embedding is torch_encoder.get_text_embedding
+    assert encoder.get_image_embedding is torch_encoder.get_image_embedding

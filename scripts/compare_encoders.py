@@ -69,15 +69,15 @@ def main() -> None:
     parser.add_argument("--report", type=Path, default=ROOT / "reports" / "onnx_comparison.md")
     args = parser.parse_args()
 
-    from app.bootstrap import load_clip_model
-    from app.config import MODEL_NAME, MODEL_REVISION
-    from app.search_snapshot import load_snapshot
-    from app.services import embedding_service, onnx_encoder
+    from backend.bootstrap import load_clip_model
+    from backend.config import MODEL_NAME, MODEL_REVISION
+    from backend.encoders import onnx_encoder, torch_encoder
+    from backend.search.search_snapshot import load_snapshot
 
     indexes = load_snapshot(args.snapshot_dir)
     torch_model, torch_processor = load_clip_model()
-    torch_text = lambda text: embedding_service.get_text_embedding(torch_model, torch_processor, text)[0].numpy()
-    torch_image = lambda image: embedding_service.get_image_embedding(torch_model, torch_processor, image)[0].numpy()
+    torch_text = lambda text: torch_encoder.get_text_embedding(torch_model, torch_processor, text)[0].numpy()
+    torch_image = lambda image: torch_encoder.get_image_embedding(torch_model, torch_processor, image)[0].numpy()
 
     images = _synthetic_images()
     torch_vectors, torch_latency = _timed(torch_text, QUERIES)

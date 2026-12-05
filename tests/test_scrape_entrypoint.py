@@ -1,6 +1,63 @@
-import met_scrape
-import scrape
-import whitney_scrape
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+from scripts import met_scrape, scrape, whitney_scrape
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+@pytest.mark.parametrize("script", [ROOT / "scrape.py", ROOT / "scripts" / "scrape.py"])
+def test_generic_scrape_entrypoint_help_from_another_directory(script, tmp_path):
+    result = subprocess.run(
+        [sys.executable, str(script), "--help"],
+        cwd=tmp_path,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    assert "--next-url-field" in result.stdout
+
+
+@pytest.mark.parametrize("script", [ROOT / "met_scrape.py", ROOT / "scripts" / "met_scrape.py"])
+def test_met_scrape_entrypoint_help_from_another_directory(script, tmp_path):
+    result = subprocess.run(
+        [sys.executable, str(script), "--help"],
+        cwd=tmp_path,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    assert "--batch-size" in result.stdout
+
+
+@pytest.mark.parametrize(
+    "script", [ROOT / "cleveland_scrape.py", ROOT / "scripts" / "cleveland_scrape.py"]
+)
+def test_cleveland_scrape_entrypoint_help_from_another_directory(script, tmp_path):
+    result = subprocess.run(
+        [sys.executable, str(script), "--help"],
+        cwd=tmp_path,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    assert "--resume" in result.stdout
+
+
+@pytest.mark.parametrize(
+    "script", [ROOT / "whitney_scrape.py", ROOT / "scripts" / "whitney_scrape.py"]
+)
+def test_whitney_scrape_entrypoint_help_from_another_directory(script, tmp_path):
+    result = subprocess.run(
+        [sys.executable, str(script), "--help"],
+        cwd=tmp_path,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    assert "--start-page" in result.stdout
 
 
 def test_scrape_api_passes_pagination_options(monkeypatch):

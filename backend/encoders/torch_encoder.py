@@ -1,23 +1,8 @@
 from __future__ import annotations
 
-import io
-
-import requests
 import torch
 from PIL import Image
 from transformers import CLIPModel, CLIPProcessor
-
-
-def download_image(url: str) -> Image.Image:
-    headers = {
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-        "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
-    }
-    response = requests.get(url, headers=headers, timeout=30)
-    response.raise_for_status()
-
-    image = Image.open(io.BytesIO(response.content))
-    return image.convert("RGB")
 
 
 def unwrap_embedding(output) -> torch.Tensor:

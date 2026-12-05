@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from app.domain.models import ImageRecord, SourceType
+from backend.domain.models import ImageRecord, SourceType
 
 ScrapedImage = ImageRecord
 

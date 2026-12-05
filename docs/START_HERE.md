@@ -62,21 +62,21 @@ collection again.
 
 Imagine typing **a stormy sea** and pressing Search:
 
-1. In [index.html](../index.html), find the `fetch` call for `/search`. The
-   page sends the words and `k=24`: it asks for up to 24 matches.
-2. In [web.py](../web.py), find the `search` function. It rejects blank
+1. In [app.js](../frontend/app.js), find the `fetch` call for `/search`. The
+   page sends the words and requests up to 100 matches.
+2. In [routes.py](../backend/api/routes.py), find the `search` function. It rejects blank
    text, asks the selected encoder for a vector, and calls `search_index`.
-3. In [onnx_encoder.py](../app/services/onnx_encoder.py), find
+3. In [onnx_encoder.py](../backend/encoders/onnx_encoder.py), find
    `get_text_embedding`. In ONNX mode it converts the text to tokens, runs
    the text model and normalizes the result. It can reuse a cached vector
    when the same text is searched again. In local default mode the PyTorch
-   encoder in [embedding_service.py](../app/services/embedding_service.py)
+   encoder in [torch_encoder.py](../backend/encoders/torch_encoder.py)
    does the encoding instead.
-4. In [web_search.py](../app/web_search.py), find `search_index`. It
+4. In [index.py](../backend/search/index.py), find `search_index`. It
    normalizes the query, compares it with the matrix, orders the scores, and
    looks up metadata for the best IDs in SQLite.
-5. Back in [web.py](../web.py), the matches become a JSON response.
-   `showResults` in [index.html](../index.html) turns that response into
+5. Back in [routes.py](../backend/api/routes.py), the matches become a JSON response.
+   `showResults` in [app.js](../frontend/app.js) turns that response into
    cards.
 
 Try explaining the path in one sentence: **words -> query vector -> scores
@@ -84,14 +84,14 @@ against artwork vectors -> best IDs -> metadata -> cards**.
 
 ## Follow a photo search
 
-1. The image-picker code in [index.html](../index.html) sends an optional
+1. The image-picker code in [app.js](../frontend/app.js) sends an optional
    warmup request. In ONNX mode, this can load the image model while the user
    chooses a file.
 2. The page sends the selected file to `POST /search/image`.
-   [web.py](../web.py) checks its declared content type and calls
-   [image_service.py](../app/services/image_service.py) to open and resize it.
+   [routes.py](../backend/api/routes.py) checks its declared content type and calls
+   [image_service.py](../backend/search/image_service.py) to open and resize it.
 3. The selected encoder creates a vector for the image. In ONNX mode,
-   [onnx_encoder.py](../app/services/onnx_encoder.py) prepares the pixels and
+   [onnx_encoder.py](../backend/encoders/onnx_encoder.py) prepares the pixels and
    loads the image model on first use if warmup has not already done so.
 4. The same `search_index` ranking and metadata lookup used for text returns
    the matches.
@@ -105,17 +105,18 @@ comfortable uploading.
 
 These are **preparation steps**, not steps that happen for each visitor:
 
-1. [met_scrape.py](../met_scrape.py),
-   [cleveland_scrape.py](../cleveland_scrape.py), and
-   [whitney_scrape.py](../whitney_scrape.py) use their respective museum
-   API adapters under [app/scraping](../app/scraping). A generic API entry
-   point also exists in [scrape.py](../scrape.py).
-2. [ingestion_service.py](../app/services/ingestion_service.py) skips known
+1. [scripts/met_scrape.py](../scripts/met_scrape.py),
+   [scripts/cleveland_scrape.py](../scripts/cleveland_scrape.py), and
+   [scripts/whitney_scrape.py](../scripts/whitney_scrape.py) use their respective museum
+   API adapters under [backend/ingestion](../backend/ingestion). A generic API entry
+   point also exists in [scripts/scrape.py](../scripts/scrape.py), with
+   [scrape.py](../scrape.py) preserving the original command.
+2. [ingestion_service.py](../backend/ingestion/ingestion_service.py) skips known
    URLs, downloads new images and uses PyTorch CLIP to create vectors.
-   [sqlite.py](../app/db/sqlite.py) stores records and embeddings in the full
+   [sqlite.py](../backend/storage/sqlite.py) stores records and embeddings in the full
    database, normally `data/reference_images.db`.
 3. [prepare_search_snapshot.py](../prepare_search_snapshot.py) calls
-   [search_snapshot.py](../app/search_snapshot.py) to prepare the files
+   [search_snapshot.py](../backend/search/search_snapshot.py) to prepare the files
    used by the deployed search. The index selects embeddings for the
    configured model and revision; metadata is copied from the images table.
 4. [export_onnx.py](../scripts/export_onnx.py) separately creates the ONNX
@@ -132,7 +133,7 @@ Do not run them just to learn how the code works.
 ### Startup: two different data paths
 
 Look at `lifespan` in [web.py](../web.py), then
-[bootstrap.py](../app/bootstrap.py) and [config.py](../app/config.py).
+[bootstrap.py](../backend/bootstrap.py) and [config.py](../backend/config.py).
 Before accepting searches, the app selects an encoder and loads an index:
 
 - With `SEARCH_SNAPSHOT_DIR` set, it checks and loads the prepared snapshot

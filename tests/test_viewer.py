@@ -4,7 +4,8 @@ from urllib.parse import urlparse
 import pytest
 from playwright.sync_api import Browser, Page, Route, expect, sync_playwright
 
-PAGE_HTML = Path(__file__).resolve().parents[1] / "index.html"
+PAGE_HTML = Path(__file__).resolve().parents[1] / "frontend" / "index.html"
+FRONTEND_DIR = PAGE_HTML.parent
 IMAGE = (
     '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="200">'
     '<rect width="300" height="200" fill="#98714e"/></svg>'
@@ -66,6 +67,12 @@ def _open_page(page: Page, results: list[dict], failed_images: set[str] | None =
         url = urlparse(request.url)
         if url.netloc == "viewer.example.test" and url.path == "/":
             route.fulfill(content_type="text/html", body=PAGE_HTML.read_text(encoding="utf-8"))
+        elif url.netloc == "viewer.example.test" and url.path in {
+            "/static/app.js", "/static/styles.css"
+        }:
+            asset = FRONTEND_DIR / url.path.removeprefix("/static/")
+            content_type = "text/javascript" if asset.suffix == ".js" else "text/css"
+            route.fulfill(content_type=content_type, body=asset.read_text(encoding="utf-8"))
         elif url.netloc == "viewer.example.test" and url.path.startswith("/api/warmup-"):
             route.fulfill(status=204)
         elif url.netloc == "viewer.example.test" and url.path in {"/search", "/search/image"}:

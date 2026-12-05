@@ -2,7 +2,7 @@ import json
 import sqlite3
 from contextlib import closing
 
-from app.db import sqlite
+from backend.storage import sqlite
 
 
 def test_insert_embedding_stores_json_vector(tmp_path, monkeypatch):

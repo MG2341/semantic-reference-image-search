@@ -5,9 +5,9 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from app import search_snapshot
-from app.db import sqlite
-from app.web_search import load_search_index, search_index
+from backend.search import search_snapshot
+from backend.storage import sqlite
+from backend.search.index import load_search_index, search_index
 
 ROOT = Path(__file__).resolve().parents[1]
 VECTOR_COUNT = 6

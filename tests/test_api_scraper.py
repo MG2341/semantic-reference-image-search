@@ -1,4 +1,4 @@
-from app.scraping import api
+from backend.ingestion import api
 
 
 class _Response:

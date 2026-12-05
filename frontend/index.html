@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title></title>
+  <script src="/static/app.js" defer></script>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <main>
+    <header>
+      <h1 data-text="heading"></h1>
+      <p data-text="description"></p>
+      <form id="search-form">
+        <input class="search-control" id="query" name="query" type="search" autocomplete="off">
+        <button class="search-control image-picker" id="image-search-button" type="button" data-text="chooseImage"></button>
+        <input id="image-input" type="file" accept="image/*" hidden>
+        <button class="search-control" type="submit" data-text="search"></button>
+      </form>
+      <div id="text-warmup" class="text-warmup" role="status" aria-live="polite"></div>
+      <div id="image-warmup" class="image-warmup" role="status" aria-live="polite"></div>
+      <div id="selected-file" class="selected-file" aria-live="polite"></div>
+      <div class="examples">
+        <span data-text="examplesPrompt"></span>
+        <button class="example" type="button" data-text="stormySeaExample"></button>
+        <button class="example" type="button" data-text="blueDressExample"></button>
+      </div>
+    </header>
+
+    <div id="status" class="status" role="status" aria-live="polite"></div>
+    <section id="results">
+      <div id="first-results" class="grid"></div>
+      <div id="additional-results" class="grid"></div>
+    </section>
+    <div class="more-results">
+      <button id="view-more" type="button" data-text="viewMore" hidden></button>
+    </div>
+  </main>
+
+  <dialog id="artwork-dialog" class="artwork-dialog" aria-labelledby="artwork-title">
+    <div class="artwork-toolbar">
+      <button id="close-artwork" type="button" data-text="closeViewer" autofocus></button>
+    </div>
+    <div class="artwork-image">
+      <img id="artwork-image" hidden>
+      <p id="artwork-image-status" role="status" aria-live="polite"></p>
+    </div>
+    <div class="artwork-details">
+      <h2 id="artwork-title"></h2>
+      <dl id="artwork-metadata"></dl>
+      <a id="artwork-source" target="_blank" rel="noopener noreferrer" data-text="originalPage"></a>
+    </div>
+  </dialog>
+
+</body>
+</html>

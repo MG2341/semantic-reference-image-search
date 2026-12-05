@@ -7,8 +7,9 @@ from fastapi.testclient import TestClient
 from PIL import Image
 
 import web
-from app.bootstrap import Encoder
-from app.web_search import SearchMatch
+from backend.bootstrap import Encoder
+from backend.api import routes
+from backend.search.index import SearchMatch
 
 
 class _Embedding:
@@ -72,13 +73,15 @@ def test_search_endpoint_loads_resources_at_startup(monkeypatch):
 
     monkeypatch.setattr(web, "load_encoder", load_encoder)
     monkeypatch.setattr(web, "load_search_index", load_index)
-    monkeypatch.setattr(web, "search_index", search_index)
+    monkeypatch.setattr(routes, "search_index", search_index)
 
     image_bytes = BytesIO()
     Image.new("RGB", (1, 1), color="white").save(image_bytes, format="PNG")
 
     with TestClient(web.app) as client:
         page_response = client.get("/")
+        css_response = client.get("/static/styles.css")
+        js_response = client.get("/static/app.js")
         response = client.get("/search?q=painting&k=1")
         second_response = client.get("/search?q=painting&k=1")
         image_response = client.post(
@@ -87,10 +90,17 @@ def test_search_endpoint_loads_resources_at_startup(monkeypatch):
         )
 
     assert page_response.status_code == 200
-    assert "Semantic Reference Image Search" in page_response.text
-    assert "Choose image" in page_response.text
+    assert 'href="/static/styles.css"' in page_response.text
+    assert 'src="/static/app.js" defer' in page_response.text
     assert "selected-file" in page_response.text
-    assert "createObjectURL" in page_response.text
+    assert css_response.status_code == 200
+    assert css_response.headers["content-type"].startswith("text/css")
+    assert ".selected-file" in css_response.text
+    assert js_response.status_code == 200
+    assert "javascript" in js_response.headers["content-type"]
+    assert "Semantic Reference Image Search" in js_response.text
+    assert "Choose image" in js_response.text
+    assert "createObjectURL" in js_response.text
     assert response.status_code == 200
     assert response.json()[0] == {
         "id": 7,
@@ -166,7 +176,7 @@ def test_warmup_rate_limit_expires(monkeypatch, kind):
     monkeypatch.setattr(web, "initialize_database", lambda: None)
     monkeypatch.setattr(web, "load_encoder", lambda: encoder)
     monkeypatch.setattr(web, "load_search_index", lambda: {})
-    monkeypatch.setattr(web, "WARMUP_LIMIT", 2)
+    monkeypatch.setattr(routes, "WARMUP_LIMIT", 2)
 
     with TestClient(web.app) as client:
         assert client.post(f"/api/warmup-{kind}").status_code == 204
@@ -177,9 +187,9 @@ def test_warmup_rate_limit_expires(monkeypatch, kind):
         assert len(calls) == 2
         other_kind = "image" if kind == "text" else "text"
         assert client.post(f"/api/warmup-{other_kind}").status_code == 204
-        monkeypatch.setattr(web, "WARMUP_WINDOW_SECONDS", 0)
+        monkeypatch.setattr(routes, "WARMUP_WINDOW_SECONDS", 0)
         assert client.post(f"/api/warmup-{kind}").status_code == 204
-        assert len(calls) == 3
+        assert len(calls) == 4
 
 
 @pytest.mark.parametrize("kind", ["text", "image"])

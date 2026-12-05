@@ -20,8 +20,9 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY onnx_model/text_model.onnx onnx_model/vision_model.onnx onnx_model/tokenizer.json onnx_model/preprocessor_config.json onnx_model/manifest.json ./onnx_model/
 COPY search_snapshot ./search_snapshot
 
-COPY app ./app
-COPY web.py index.html ./
+COPY backend ./backend
+COPY frontend ./frontend
+COPY web.py ./
 
 EXPOSE 8080
 

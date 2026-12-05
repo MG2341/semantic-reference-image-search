@@ -3,7 +3,7 @@ from io import BytesIO
 import pytest
 from PIL import Image
 
-from app.services.image_service import prepare_image_for_search
+from backend.search.image_service import prepare_image_for_search
 
 
 def test_prepare_image_for_search_resizes_large_images():
