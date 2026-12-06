@@ -285,6 +285,14 @@
       background: #171513;
     }
 
+    .artwork-image:has(#artwork-image:not([hidden])) {
+      min-height: 0;
+    }
+
+    #artwork-image-status:empty {
+      display: none;
+    }
+
     .artwork-image-viewport {
       width: 100%;
       max-height: 65vh;

@@ -275,6 +275,12 @@ def test_zoom_scales_and_scrolls_image_and_resets_for_another_artwork(page: Page
     page.get_by_role("button", name="View artwork: A painting").click()
     image = page.locator("#artwork-image")
     expect(image).to_be_visible()
+    expect(page.locator("#artwork-image-status")).to_be_hidden()
+    assert page.locator(".artwork-image").bounding_box()["y"] + page.locator(
+        ".artwork-image"
+    ).bounding_box()["height"] == pytest.approx(
+        image.bounding_box()["y"] + image.bounding_box()["height"], abs=1
+    )
     fit_width = image.bounding_box()["width"]
     expect(page.locator("#artwork-zoom-level")).to_have_text("Zoom: 100%")
     expect(page.get_by_role("button", name="Reset zoom")).to_be_disabled()
@@ -300,6 +306,11 @@ def test_zoom_scales_and_scrolls_image_and_resets_for_another_artwork(page: Page
     page.get_by_role("button", name="Zoom out").click()
     expect(page.locator("#artwork-zoom-level")).to_have_text("Zoom: 50%")
     expect(page.get_by_role("button", name="Zoom out")).to_be_disabled()
+    assert page.locator(".artwork-image").bounding_box()["y"] + page.locator(
+        ".artwork-image"
+    ).bounding_box()["height"] == pytest.approx(
+        image.bounding_box()["y"] + image.bounding_box()["height"], abs=1
+    )
     page.get_by_role("button", name="Reset zoom").click()
     page.get_by_role("button", name="Zoom in").click()
     page.set_viewport_size({"width": 320, "height": 667})
