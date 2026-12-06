@@ -1,3 +1,5 @@
+import { createGallery } from "./gallery.js";
+
 const UI_TEXT = Object.freeze({
   pageTitle: "Semantic Reference Image Search",
   heading: "Find a visual reference.",
@@ -18,6 +20,7 @@ const UI_TEXT = Object.freeze({
   noResults: "No matching images found. Try a different description.",
   resultsCount: (count) => `${count} visual references`,
   defaultImageAlt: "Met collection artwork",
+  thumbnailUnavailable: "Thumbnail unavailable",
   untitled: "Untitled",
   viewArtwork: (title) => `View artwork: ${title}`,
   closeViewer: "Close",
@@ -71,8 +74,7 @@ const imageWarmup = document.querySelector("#image-warmup");
 const selectedFile = document.querySelector("#selected-file");
 const status = document.querySelector("#status");
 const results = document.querySelector("#results");
-const firstResults = document.querySelector("#first-results");
-const additionalResults = document.querySelector("#additional-results");
+const resultsGrid = document.querySelector("#results-grid");
 const viewMore = document.querySelector("#view-more");
 const artworkDialog = document.querySelector("#artwork-dialog");
 const artworkImage = document.querySelector("#artwork-image");
@@ -91,6 +93,12 @@ const PAGE_SIZE = 50;
 const MIN_ZOOM = 50;
 const MAX_ZOOM = 300;
 const ZOOM_STEP = 25;
+
+const gallery = createGallery({
+  container: resultsGrid,
+  text: UI_TEXT,
+  onOpenArtwork: showArtwork,
+});
 
 document.querySelectorAll("[data-text]").forEach((element) => {
   element.textContent = UI_TEXT[element.dataset.text];
@@ -259,34 +267,6 @@ function showArtwork(item) {
   artworkDialog.showModal();
 }
 
-function appendResults(items, container) {
-  for (const item of items) {
-    const card = document.createElement("article");
-    card.className = "card";
-
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "card-open";
-    button.setAttribute("aria-label", UI_TEXT.viewArtwork(item.title || UI_TEXT.untitled));
-    button.addEventListener("click", () => showArtwork(item));
-
-    const image = document.createElement("img");
-    image.src = item.thumbnail_url;
-    image.alt = item.title || UI_TEXT.defaultImageAlt;
-    image.loading = "lazy";
-
-    const info = document.createElement("div");
-    info.className = "card-info";
-    const title = document.createElement("h2");
-    title.className = "card-title";
-    title.textContent = item.title || UI_TEXT.untitled;
-    info.append(title);
-    button.append(image);
-    card.append(button, info);
-    container.append(card);
-  }
-}
-
 function showResults(items) {
   remainingResults = items.slice(PAGE_SIZE);
   viewMore.hidden = remainingResults.length === 0;
@@ -294,16 +274,15 @@ function showResults(items) {
     status.textContent = UI_TEXT.noResults;
     return;
   }
-  appendResults(items.slice(0, PAGE_SIZE), firstResults);
-  status.textContent = UI_TEXT.resultsCount(firstResults.childElementCount);
+  gallery.appendPage(items.slice(0, PAGE_SIZE));
+  status.textContent = UI_TEXT.resultsCount(gallery.count);
 }
 
 function beginSearch() {
   searchGeneration += 1;
   remainingResults = [];
   viewMore.hidden = true;
-  firstResults.replaceChildren();
-  additionalResults.replaceChildren();
+  gallery.clear();
   return searchGeneration;
 }
 
@@ -344,13 +323,12 @@ async function runImageSearch(file) {
   }
 }
 
-viewMore.addEventListener("click", () => {
-  appendResults(remainingResults, additionalResults);
+viewMore.addEventListener("click", (event) => {
+  const firstNewCard = gallery.appendPage(remainingResults);
   remainingResults = [];
   viewMore.hidden = true;
-  status.textContent = UI_TEXT.resultsCount(
-    firstResults.childElementCount + additionalResults.childElementCount
-  );
+  status.textContent = UI_TEXT.resultsCount(gallery.count);
+  if (event.detail === 0 && firstNewCard) firstNewCard.focus();
 });
 
 zoomOut.addEventListener("click", () => {

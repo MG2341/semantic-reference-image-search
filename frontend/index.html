@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title></title>
-  <script src="/static/app.js" defer></script>
+  <script type="module" src="/static/app.js"></script>
   <link rel="stylesheet" href="/static/styles.css">
 </head>
 <body>
@@ -30,8 +30,7 @@
 
     <div id="status" class="status" role="status" aria-live="polite"></div>
     <section id="results">
-      <div id="first-results" class="grid"></div>
-      <div id="additional-results" class="grid"></div>
+      <div id="results-grid" class="grid"></div>
     </section>
     <div class="more-results">
       <button id="view-more" type="button" data-text="viewMore" hidden></button>

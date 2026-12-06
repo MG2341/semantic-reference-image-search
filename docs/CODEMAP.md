@@ -13,6 +13,7 @@ image; the search compares these lists to find similar images.
 
 - [frontend/index.html](../frontend/index.html) contains the page markup; [styles.css](../frontend/styles.css) styles it and [app.js](../frontend/app.js) sends search and image-warmup requests to `web.py`.
 - [web.py](../web.py) serves the page, registers the API, and starts the encoder and search index through `backend/bootstrap.py` and `backend/search/search_snapshot.py`.
+- [frontend/gallery.js](../frontend/gallery.js) renders result cards; `frontend/app.js` handles searches, paging state, and the artwork viewer.
 - [backend/api/routes.py](../backend/api/routes.py) handles API requests and calls the image and search services; [schemas.py](../backend/api/schemas.py) defines the search response.
 - [backend/bootstrap.py](../backend/bootstrap.py) initializes the database and chooses an encoder using `backend/config.py`, `backend/storage/sqlite.py`, and the adapters in `backend/encoders/`.
 - [backend/config.py](../backend/config.py) reads environment settings used by `backend/bootstrap.py`, `backend/storage/sqlite.py`, `backend/search/search_snapshot.py`, `backend/search/index.py`, and `scripts/export_onnx.py`.
