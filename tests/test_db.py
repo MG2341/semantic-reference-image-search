@@ -42,6 +42,7 @@ def test_init_db_adds_source_institution_and_category_to_existing_images(
                 image_url TEXT NOT NULL UNIQUE,
                 source_page_url TEXT NOT NULL,
                 title TEXT,
+                date TEXT,
                 source_type TEXT NOT NULL DEFAULT 'unknown',
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
                 last_checked_at TEXT
@@ -49,8 +50,12 @@ def test_init_db_adds_source_institution_and_category_to_existing_images(
             """
         )
         connection.execute(
-            "INSERT INTO images (image_url, source_page_url) VALUES (?, ?)",
-            ("https://example.com/existing.jpg", "https://example.com"),
+            "INSERT INTO images (image_url, source_page_url, date) VALUES (?, ?, ?)",
+            (
+                "https://example.com/existing.jpg",
+                "https://example.com",
+                "1920–1925",
+            ),
         )
         connection.commit()
 
@@ -58,10 +63,11 @@ def test_init_db_adds_source_institution_and_category_to_existing_images(
 
     with closing(sqlite3.connect(database_path)) as connection:
         row = connection.execute(
-            "SELECT source_institution, source_category FROM images"
+            "SELECT source_institution, source_category, "
+            "date_start_year, date_end_year FROM images"
         ).fetchone()
 
-    assert row == ("Unknown", "unknown")
+    assert row == ("Unknown", "unknown", 1920, 1925)
 
 
 def test_init_db_backfills_source_category_from_existing_institution(
@@ -110,18 +116,19 @@ def test_insert_embedding_stores_source_category(tmp_path, monkeypatch):
         "https://example.com/reference.jpg",
         "Reference",
         [1.0, 0.0],
+        date="c. 1900",
         source_category="reference_website",
     )
 
     with closing(sqlite3.connect(database_path)) as connection:
         row = connection.execute(
-            "SELECT source_category FROM images"
+            "SELECT source_category, date_start_year, date_end_year FROM images"
         ).fetchone()
         view_row = connection.execute(
             "SELECT source_category FROM image_embeddings"
         ).fetchone()
 
-    assert row == ("reference_website",)
+    assert row == ("reference_website", 1900, 1900)
     assert view_row == ("reference_website",)
 
 

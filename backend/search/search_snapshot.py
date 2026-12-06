@@ -15,7 +15,8 @@ from backend.search.index import SearchIndex, load_search_index_from_connection
 from backend.storage.sqlite import thumbnail_dimensions_sql
 
 _METADATA_COLUMNS = (
-    "id", "title", "artist", "date", "image_url", "thumbnail_url",
+    "id", "title", "artist", "date", "date_start_year", "date_end_year",
+    "image_url", "thumbnail_url",
     "thumbnail_width", "thumbnail_height",
     "source_page_url", "credit_line", "source_institution", "source_category",
     "object_name",
@@ -52,7 +53,7 @@ def create_snapshot(database: Path, output: Path) -> None:
                 if column != "thumbnail_height"
             )
             definitions = ", ".join(
-                f"{column} {'INTEGER PRIMARY KEY' if column == 'id' else 'INTEGER' if column in {'is_public_domain', 'thumbnail_width', 'thumbnail_height'} else 'TEXT'}"
+                f"{column} {'INTEGER PRIMARY KEY' if column == 'id' else 'INTEGER' if column in {'is_public_domain', 'thumbnail_width', 'thumbnail_height', 'date_start_year', 'date_end_year'} else 'TEXT'}"
                 for column in _METADATA_COLUMNS
             )
             placeholders = ", ".join("?" for _ in _METADATA_COLUMNS)

@@ -402,7 +402,11 @@ known `source_institution` are migrated as `museum`. Generic API records use
 `Unknown` as the institution unless a scraper supplies one; the Met adapter
 explicitly assigns `The Metropolitan Museum of Art`. Future
 metadata can be added with a schema migration and backfilled by requesting each row's
-`source_page_url`; embeddings do not need to be regenerated.
+`source_page_url`; embeddings do not need to be regenerated. The original `date`
+text is preserved, with parseable years normalized to inclusive
+`date_start_year` and `date_end_year` bounds for filtering. Circa dates use their
+nominal year; century shorthand such as `1800s` maps to 1800-1899, decade
+shorthand such as `1960s` maps to 1960-1969, and unrecognized dates remain unset.
 
 The project intentionally does not include generic HTML scraping or the
 WetCanvas-specific scraper. Sources should be added only through APIs with

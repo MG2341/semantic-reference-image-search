@@ -8,6 +8,7 @@ from collections.abc import Sequence
 from contextlib import closing
 
 from backend.config import MODEL_NAME, MODEL_REVISION, SQLITE_DB_PATH
+from backend.domain.date_range import parse_artwork_date_range
 from backend.domain.models import (
     DEFAULT_SOURCE_CATEGORY,
     DEFAULT_SOURCE_INSTITUTION,
@@ -74,6 +75,8 @@ def init_db() -> None:
                 title TEXT,
                 artist TEXT,
                 date TEXT,
+                date_start_year INTEGER,
+                date_end_year INTEGER,
                 thumbnail_url TEXT,
                 thumbnail_width INTEGER,
                 thumbnail_height INTEGER,
@@ -198,6 +201,12 @@ def _ensure_image_columns(conn: sqlite3.Connection) -> None:
     columns = {
         row["name"] for row in conn.execute("PRAGMA table_info(images)").fetchall()
     }
+    missing_date_year_columns = any(
+        column not in columns for column in ("date_start_year", "date_end_year")
+    )
+    for column in ("date_start_year", "date_end_year"):
+        if column not in columns:
+            conn.execute(f"ALTER TABLE images ADD COLUMN {column} INTEGER")
     if "source_institution" not in columns:
         conn.execute(
             "ALTER TABLE images ADD COLUMN source_institution TEXT NOT NULL "
@@ -242,6 +251,19 @@ def _ensure_image_columns(conn: sqlite3.Connection) -> None:
                 else "TEXT"
             )
             conn.execute(f"ALTER TABLE images ADD COLUMN {column} {column_type}")
+    if missing_date_year_columns:
+        rows = conn.execute(
+            "SELECT id, date FROM images WHERE date IS NOT NULL"
+        ).fetchall()
+        updates = []
+        for row in rows:
+            start_year, end_year = parse_artwork_date_range(row["date"])
+            if start_year is not None and end_year is not None:
+                updates.append((start_year, end_year, row["id"]))
+        conn.executemany(
+            "UPDATE images SET date_start_year = ?, date_end_year = ? WHERE id = ?",
+            updates,
+        )
 
 
 def _migrate_met_source_urls(conn: sqlite3.Connection) -> None:
@@ -366,23 +388,33 @@ def insert_embedding(
     source_category: SourceCategory = DEFAULT_SOURCE_CATEGORY,
 ) -> bool:
     vector = list(embedding)
+    date_start_year, date_end_year = parse_artwork_date_range(date)
     with closing(get_connection()) as conn:
         conn.execute(
             """
             INSERT INTO images (
-                image_url, source_page_url, title, artist, date, thumbnail_url,
+                image_url, source_page_url, title, artist, date,
+                date_start_year, date_end_year, thumbnail_url,
                 thumbnail_width, thumbnail_height,
                 credit_line, object_name, medium, dimensions, height, width,
                 department, classification, culture, period, dynasty, reign,
                 country, accession_number, is_public_domain, source_type,
                 source_category, source_institution
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(image_url) DO UPDATE SET
                 title = COALESCE(images.title, excluded.title),
                 source_page_url = COALESCE(images.source_page_url, excluded.source_page_url),
                 artist = COALESCE(images.artist, excluded.artist),
                 date = COALESCE(images.date, excluded.date),
+                date_start_year = CASE
+                    WHEN images.date IS NULL THEN excluded.date_start_year
+                    ELSE images.date_start_year
+                END,
+                date_end_year = CASE
+                    WHEN images.date IS NULL THEN excluded.date_end_year
+                    ELSE images.date_end_year
+                END,
                 thumbnail_url = COALESCE(images.thumbnail_url, excluded.thumbnail_url),
                 thumbnail_width = CASE
                     WHEN images.thumbnail_url IS NULL OR images.thumbnail_url = excluded.thumbnail_url
@@ -426,6 +458,8 @@ def insert_embedding(
                 label,
                 artist,
                 date,
+                date_start_year,
+                date_end_year,
                 thumbnail_url or url,
                 thumbnail_width,
                 thumbnail_height,
@@ -525,6 +559,7 @@ def update_image_metadata(
     accession_number: str | None,
     is_public_domain: bool | None,
 ) -> None:
+    date_start_year, date_end_year = parse_artwork_date_range(date)
     with closing(get_connection()) as conn:
         conn.execute(
             """
@@ -535,6 +570,8 @@ def update_image_metadata(
                 title = ?,
                 artist = ?,
                 date = ?,
+                date_start_year = ?,
+                date_end_year = ?,
                 thumbnail_width = CASE WHEN thumbnail_url IS NOT ? THEN NULL ELSE thumbnail_width END,
                 thumbnail_height = CASE WHEN thumbnail_url IS NOT ? THEN NULL ELSE thumbnail_height END,
                 thumbnail_url = ?,
@@ -562,6 +599,8 @@ def update_image_metadata(
                 title,
                 artist,
                 date,
+                date_start_year,
+                date_end_year,
                 thumbnail_url,
                 thumbnail_url,
                 thumbnail_url,

@@ -24,6 +24,7 @@ def test_snapshot_cli_builds_snapshot_from_another_directory(script, tmp_path, m
         "https://example.com/image.jpg",
         "image",
         [1.0, 0.0],
+        date="1920–1925",
         source_category="reference_website",
     )
 
@@ -39,5 +40,5 @@ def test_snapshot_cli_builds_snapshot_from_another_directory(script, tmp_path, m
     assert index[2].ids.tolist() == [1]
     with sqlite3.connect(output / "metadata.sqlite3") as connection:
         assert connection.execute(
-            "SELECT source_category FROM images"
-        ).fetchone() == ("reference_website",)
+            "SELECT source_category, date_start_year, date_end_year FROM images"
+        ).fetchone() == ("reference_website", 1920, 1925)
