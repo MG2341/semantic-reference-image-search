@@ -8,7 +8,11 @@ from collections.abc import Sequence
 from contextlib import closing
 
 from backend.config import MODEL_NAME, MODEL_REVISION, SQLITE_DB_PATH
-from backend.domain.models import DEFAULT_SOURCE_INSTITUTION
+from backend.domain.models import (
+    DEFAULT_SOURCE_CATEGORY,
+    DEFAULT_SOURCE_INSTITUTION,
+    SourceCategory,
+)
 
 DB_PATH = SQLITE_DB_PATH
 DEFAULT_SOURCE_TYPE = "unknown"
@@ -89,6 +93,7 @@ def init_db() -> None:
                 accession_number TEXT,
                 is_public_domain INTEGER,
                 source_type TEXT NOT NULL DEFAULT 'unknown',
+                source_category TEXT NOT NULL DEFAULT 'unknown',
                 source_institution TEXT NOT NULL DEFAULT 'Unknown',
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
                 last_checked_at TEXT
@@ -125,7 +130,8 @@ def init_db() -> None:
                    images.title AS label,
                    images.source_type,
                    images.source_institution,
-                   embeddings.vector AS embedding
+                   embeddings.vector AS embedding,
+                   images.source_category
             FROM images
             JOIN embeddings ON embeddings.image_id = images.id
             """
@@ -196,6 +202,16 @@ def _ensure_image_columns(conn: sqlite3.Connection) -> None:
         conn.execute(
             "ALTER TABLE images ADD COLUMN source_institution TEXT NOT NULL "
             "DEFAULT 'Unknown'"
+        )
+    if "source_category" not in columns:
+        conn.execute(
+            "ALTER TABLE images ADD COLUMN source_category TEXT NOT NULL "
+            "DEFAULT 'unknown'"
+        )
+        conn.execute(
+            "UPDATE images SET source_category = 'museum' "
+            "WHERE source_institution IS NOT NULL AND source_institution != ?",
+            (DEFAULT_SOURCE_INSTITUTION,),
         )
     for column in (
         "artist",
@@ -347,6 +363,7 @@ def insert_embedding(
     is_public_domain: bool | None = None,
     thumbnail_width: int | None = None,
     thumbnail_height: int | None = None,
+    source_category: SourceCategory = DEFAULT_SOURCE_CATEGORY,
 ) -> bool:
     vector = list(embedding)
     with closing(get_connection()) as conn:
@@ -358,9 +375,9 @@ def insert_embedding(
                 credit_line, object_name, medium, dimensions, height, width,
                 department, classification, culture, period, dynasty, reign,
                 country, accession_number, is_public_domain, source_type,
-                source_institution
+                source_category, source_institution
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(image_url) DO UPDATE SET
                 title = COALESCE(images.title, excluded.title),
                 source_page_url = COALESCE(images.source_page_url, excluded.source_page_url),
@@ -394,6 +411,11 @@ def insert_embedding(
                 is_public_domain = COALESCE(
                     images.is_public_domain, excluded.is_public_domain
                 ),
+                source_category = CASE
+                    WHEN images.source_category = 'unknown'
+                    THEN excluded.source_category
+                    ELSE images.source_category
+                END,
                 source_institution = COALESCE(
                     images.source_institution, excluded.source_institution
                 )
@@ -423,6 +445,7 @@ def insert_embedding(
                 accession_number,
                 is_public_domain,
                 source_type,
+                source_category,
                 source_institution,
             ),
         )
@@ -481,6 +504,7 @@ def update_image_metadata(
     *,
     source_page_url: str,
     source_institution: str,
+    source_category: SourceCategory,
     title: str | None,
     artist: str | None,
     date: str | None,
@@ -507,6 +531,7 @@ def update_image_metadata(
             UPDATE images
             SET source_page_url = ?,
                 source_institution = ?,
+                source_category = ?,
                 title = ?,
                 artist = ?,
                 date = ?,
@@ -533,6 +558,7 @@ def update_image_metadata(
             (
                 source_page_url,
                 source_institution,
+                source_category,
                 title,
                 artist,
                 date,

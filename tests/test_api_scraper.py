@@ -41,12 +41,14 @@ def test_discover_images_maps_nested_api_records(monkeypatch):
         title_field="title",
         records_path="data.results",
         source_type="photo",
+        source_category="reference_website",
     ) == [
         api.ScrapedImage(
             image_url="https://example.com/one.jpg",
             source_page_url="https://api.example.com/images",
             title="One",
             source_type="photo",
+            source_category="reference_website",
         )
     ]
 

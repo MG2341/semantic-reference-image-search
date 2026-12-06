@@ -10,7 +10,12 @@ if __name__ == "__main__" and not __package__:
 from backend.bootstrap import initialize_database  # noqa: E402
 from backend.ingestion.api import discover_images  # noqa: E402
 from backend.ingestion.ingestion_service import process_images as ingest_images  # noqa: E402
-from backend.ingestion.models import ScrapedImage, SourceType  # noqa: E402
+from backend.ingestion.models import (  # noqa: E402
+    SOURCE_CATEGORIES,
+    ScrapedImage,
+    SourceCategory,
+    SourceType,
+)
 
 
 def scrape_api(
@@ -23,6 +28,7 @@ def scrape_api(
     records_path: str | None,
     max_pages: int = 1,
     next_url_field: str | None = None,
+    source_category: SourceCategory = "unknown",
 ) -> int:
     initialize_database()
 
@@ -34,6 +40,7 @@ def scrape_api(
             title_field,
             records_path,
             source_type,
+            source_category=source_category,
             max_pages=max_pages,
             next_url_field=next_url_field,
         )[:max_images]
@@ -55,6 +62,12 @@ def main() -> None:
         choices=["photo", "movie_screencap", "master_artwork", "other", "unknown"],
         default="photo",
         help="Provenance label for images (default: photo)",
+    )
+    parser.add_argument(
+        "--source-category",
+        choices=SOURCE_CATEGORIES,
+        default="unknown",
+        help="Type of source website (default: unknown)",
     )
     parser.add_argument(
         "--max-images",
@@ -107,6 +120,7 @@ def main() -> None:
         args.records_path,
         max_pages=args.max_pages,
         next_url_field=args.next_url_field,
+        source_category=args.source_category,
     )
     print(f"Saved {saved_count} image embeddings.", flush=True)
 

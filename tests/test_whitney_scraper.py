@@ -43,6 +43,7 @@ def test_extract_whitney_metadata_maps_artwork_record():
     assert image["medium"] == "Oil on canvas"
     assert image["classification"] == "Paintings"
     assert image["source_institution"] == "Whitney Museum of American Art"
+    assert image["source_category"] == "museum"
 
 
 def test_discover_whitney_images_follows_next_links(monkeypatch):

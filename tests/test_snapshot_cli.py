@@ -1,3 +1,4 @@
+import sqlite3
 import subprocess
 import sys
 from pathlib import Path
@@ -19,7 +20,12 @@ def test_snapshot_cli_builds_snapshot_from_another_directory(script, tmp_path, m
     output = tmp_path / "snapshot"
     monkeypatch.setattr(sqlite, "DB_PATH", database)
     sqlite.init_db()
-    sqlite.insert_embedding("https://example.com/image.jpg", "image", [1.0, 0.0])
+    sqlite.insert_embedding(
+        "https://example.com/image.jpg",
+        "image",
+        [1.0, 0.0],
+        source_category="reference_website",
+    )
 
     subprocess.run(
         [sys.executable, str(script), "--database", str(database), "--output", str(output)],
@@ -31,3 +37,7 @@ def test_snapshot_cli_builds_snapshot_from_another_directory(script, tmp_path, m
 
     index = load_snapshot(output)
     assert index[2].ids.tolist() == [1]
+    with sqlite3.connect(output / "metadata.sqlite3") as connection:
+        assert connection.execute(
+            "SELECT source_category FROM images"
+        ).fetchone() == ("reference_website",)

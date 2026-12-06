@@ -68,6 +68,7 @@ def extract_cleveland_metadata(record: Mapping[str, Any]) -> dict[str, Any]:
         "accession_number": accession_number,
         "is_public_domain": record.get("share_license_status") == "CC0",
         "source_institution": CLEVELAND_SOURCE_INSTITUTION,
+        "source_category": "museum",
     }
 
 

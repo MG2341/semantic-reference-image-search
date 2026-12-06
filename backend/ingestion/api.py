@@ -8,7 +8,8 @@ from urllib.parse import urlparse
 
 import requests
 
-from backend.ingestion.models import ScrapedImage, SourceType
+from backend.domain.models import DEFAULT_SOURCE_CATEGORY
+from backend.ingestion.models import ScrapedImage, SourceCategory, SourceType
 
 USER_AGENT = "reference-image-searcher/0.1"
 
@@ -46,6 +47,7 @@ def discover_images(
     max_pages: int = 1,
     next_url_field: str | None = None,
     retries: int = 3,
+    source_category: SourceCategory = DEFAULT_SOURCE_CATEGORY,
 ) -> list[ScrapedImage]:
     if max_pages < 1:
         raise ValueError("max_pages must be at least 1")
@@ -82,6 +84,7 @@ def discover_images(
                     source_page_url=next_url,
                     title=title if isinstance(title, str) else None,
                     source_type=source_type,
+                    source_category=source_category,
                 )
             )
         next_value = _read_field(payload, next_url_field) if next_url_field else None

@@ -28,7 +28,9 @@ def test_insert_embedding_stores_json_vector(tmp_path, monkeypatch):
     )
 
 
-def test_init_db_adds_source_institution_to_existing_images(tmp_path, monkeypatch):
+def test_init_db_adds_source_institution_and_category_to_existing_images(
+    tmp_path, monkeypatch
+):
     database_path = tmp_path / "existing.db"
     monkeypatch.setattr(sqlite, "DB_PATH", database_path)
 
@@ -56,10 +58,71 @@ def test_init_db_adds_source_institution_to_existing_images(tmp_path, monkeypatc
 
     with closing(sqlite3.connect(database_path)) as connection:
         row = connection.execute(
-            "SELECT source_institution FROM images"
+            "SELECT source_institution, source_category FROM images"
         ).fetchone()
 
-    assert row == ("Unknown",)
+    assert row == ("Unknown", "unknown")
+
+
+def test_init_db_backfills_source_category_from_existing_institution(
+    tmp_path, monkeypatch
+):
+    database_path = tmp_path / "existing-institution.db"
+    monkeypatch.setattr(sqlite, "DB_PATH", database_path)
+
+    with sqlite3.connect(database_path) as connection:
+        connection.execute(
+            """
+            CREATE TABLE images (
+                id INTEGER PRIMARY KEY,
+                image_url TEXT NOT NULL UNIQUE,
+                source_page_url TEXT NOT NULL,
+                source_institution TEXT NOT NULL DEFAULT 'Unknown'
+            )
+            """
+        )
+        connection.executemany(
+            "INSERT INTO images (image_url, source_page_url, source_institution) "
+            "VALUES (?, ?, ?)",
+            [
+                ("https://example.com/museum.jpg", "https://museum.example", "Example Museum"),
+                ("https://example.com/unknown.jpg", "https://example.com", "Unknown"),
+            ],
+        )
+        connection.commit()
+
+    sqlite.init_db()
+
+    with closing(sqlite3.connect(database_path)) as connection:
+        rows = connection.execute(
+            "SELECT source_institution, source_category FROM images ORDER BY id"
+        ).fetchall()
+
+    assert rows == [("Example Museum", "museum"), ("Unknown", "unknown")]
+
+
+def test_insert_embedding_stores_source_category(tmp_path, monkeypatch):
+    database_path = tmp_path / "source-category.db"
+    monkeypatch.setattr(sqlite, "DB_PATH", database_path)
+
+    sqlite.init_db()
+    sqlite.insert_embedding(
+        "https://example.com/reference.jpg",
+        "Reference",
+        [1.0, 0.0],
+        source_category="reference_website",
+    )
+
+    with closing(sqlite3.connect(database_path)) as connection:
+        row = connection.execute(
+            "SELECT source_category FROM images"
+        ).fetchone()
+        view_row = connection.execute(
+            "SELECT source_category FROM image_embeddings"
+        ).fetchone()
+
+    assert row == ("reference_website",)
+    assert view_row == ("reference_website",)
 
 
 def test_init_db_repairs_embedding_dimension_metadata(tmp_path, monkeypatch):

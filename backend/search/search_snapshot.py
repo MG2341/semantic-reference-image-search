@@ -17,7 +17,8 @@ from backend.storage.sqlite import thumbnail_dimensions_sql
 _METADATA_COLUMNS = (
     "id", "title", "artist", "date", "image_url", "thumbnail_url",
     "thumbnail_width", "thumbnail_height",
-    "source_page_url", "credit_line", "source_institution", "object_name",
+    "source_page_url", "credit_line", "source_institution", "source_category",
+    "object_name",
     "medium", "dimensions", "height", "width", "department",
     "classification", "culture", "period", "dynasty", "reign", "country",
     "accession_number", "is_public_domain",

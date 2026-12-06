@@ -394,8 +394,13 @@ the model name and revision, so changing models does not silently mix
 incompatible vectors. Existing databases using the old `image_embeddings`
 table are migrated on initialization.
 Image metadata includes `source_institution` separately from `source_type`.
-Generic API records use `Unknown` unless a scraper supplies an institution;
-the Met adapter explicitly assigns `The Metropolitan Museum of Art`. Future
+`source_type` describes the image (for example, `master_artwork`), while
+`source_category` describes the source website (`museum`, `reference_website`,
+`movie_screencaps_website`, `other`, or `unknown`). Museum adapters assign
+`museum`; generic API scrapes can set `--source-category`. Existing rows with a
+known `source_institution` are migrated as `museum`. Generic API records use
+`Unknown` as the institution unless a scraper supplies one; the Met adapter
+explicitly assigns `The Metropolitan Museum of Art`. Future
 metadata can be added with a schema migration and backfilled by requesting each row's
 `source_page_url`; embeddings do not need to be regenerated.
 
