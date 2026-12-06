@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable, Sequence
+from dataclasses import replace
 
 import requests
+from PIL import ImageOps
 
 from backend.config import MODEL_NAME, MODEL_REVISION
 from backend.encoders.torch_encoder import get_image_embedding
@@ -52,6 +54,9 @@ def process_images(
         )
         try:
             downloaded_image = download_image(image.image_url)
+            if not image.thumbnail_url or image.thumbnail_url == image.image_url:
+                width, height = ImageOps.exif_transpose(downloaded_image).size
+                image = replace(image, thumbnail_width=width, thumbnail_height=height)
             embedding = get_image_embedding(model, processor, downloaded_image)
             saved = save_image_record_embedding(image, embedding[0].tolist())
             if saved:

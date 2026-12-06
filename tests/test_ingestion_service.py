@@ -1,3 +1,5 @@
+from PIL import Image
+
 from backend import bootstrap
 from backend.domain.models import ImageRecord
 from backend.ingestion import ingestion_service
@@ -23,7 +25,7 @@ def test_process_images_skips_known_and_duplicate_urls(monkeypatch):
     monkeypatch.setattr(
         ingestion_service,
         "download_image",
-        lambda url: downloaded_urls.append(url) or "image",
+        lambda url: downloaded_urls.append(url) or Image.new("RGB", (300, 200)),
     )
     monkeypatch.setattr(
         ingestion_service,
@@ -68,7 +70,7 @@ def test_process_images_reports_absolute_progress(monkeypatch):
     monkeypatch.setattr(
         ingestion_service,
         "download_image",
-        lambda url: "image",
+        lambda url: Image.new("RGB", (300, 200)),
     )
     monkeypatch.setattr(
         ingestion_service,
@@ -98,6 +100,31 @@ def test_process_images_reports_absolute_progress(monkeypatch):
 
     assert any("Processing image 17462/41861" in line for line in printed)
     assert progress[-1] == (17463, 41861, 2)
+
+
+def test_process_images_records_actual_thumbnail_dimensions(monkeypatch):
+    images = [
+        ImageRecord("https://example.com/same.jpg", "https://example.com"),
+        ImageRecord(
+            "https://example.com/full.jpg", "https://example.com",
+            thumbnail_url="https://example.com/thumbnail.jpg",
+        ),
+    ]
+    saved = []
+    image = Image.new("RGB", (120, 80))
+    image.getexif()[274] = 6
+    monkeypatch.setattr(ingestion_service, "existing_embedding_urls", lambda *a, **k: set())
+    monkeypatch.setattr(bootstrap, "load_clip_model", lambda: ("model", "processor"))
+    monkeypatch.setattr(ingestion_service, "download_image", lambda url: image)
+    monkeypatch.setattr(ingestion_service, "get_image_embedding", lambda *args: _Embedding())
+    monkeypatch.setattr(
+        ingestion_service, "save_image_record_embedding",
+        lambda record, embedding: saved.append(record) or True,
+    )
+
+    assert ingestion_service.process_images(images, delay_seconds=0) == 2
+    assert (saved[0].thumbnail_width, saved[0].thumbnail_height) == (80, 120)
+    assert (saved[1].thumbnail_width, saved[1].thumbnail_height) == (None, None)
 
 
 class _Embedding:

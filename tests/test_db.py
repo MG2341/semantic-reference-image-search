@@ -2,6 +2,7 @@ import json
 import sqlite3
 from contextlib import closing
 
+from backend.ingestion.met import extract_met_metadata
 from backend.storage import sqlite
 
 
@@ -246,3 +247,30 @@ def test_scrape_progress_persists_random_seed(tmp_path, monkeypatch):
     second_seed = sqlite.get_or_create_scrape_seed("met-all-random")
 
     assert first_seed == second_seed
+
+
+def test_thumbnail_dimensions_are_cleared_when_url_changes(tmp_path, monkeypatch):
+    monkeypatch.setattr(sqlite, "DB_PATH", tmp_path / "images.db")
+    sqlite.init_db()
+    full_url = "https://example.com/full"
+    thumbnail = "https://example.com/thumb"
+    sqlite.insert_embedding(
+        full_url, "image", [1.0], thumbnail_url=thumbnail,
+        thumbnail_width=300, thumbnail_height=200,
+    )
+
+    def update(url):
+        metadata = extract_met_metadata(
+            {"primaryImage": full_url, "primaryImageSmall": url}, 1
+        )
+        sqlite.update_image_metadata(
+            1, **{key: value for key, value in metadata.items() if key != "image_url"}
+        )
+        with sqlite.get_connection() as connection:
+            row = connection.execute(
+                "SELECT thumbnail_width, thumbnail_height FROM images"
+            ).fetchone()
+        return tuple(row)
+
+    assert update(thumbnail) == (300, 200)
+    assert update("https://example.com/new") == (None, None)

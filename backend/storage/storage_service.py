@@ -29,6 +29,8 @@ def save_image_embedding(
     country: str | None = None,
     accession_number: str | None = None,
     is_public_domain: bool | None = None,
+    thumbnail_width: int | None = None,
+    thumbnail_height: int | None = None,
 ) -> bool:
     return insert_embedding(
         url=url,
@@ -40,6 +42,8 @@ def save_image_embedding(
         artist=artist,
         date=date,
         thumbnail_url=thumbnail_url,
+        thumbnail_width=thumbnail_width,
+        thumbnail_height=thumbnail_height,
         credit_line=credit_line,
         object_name=object_name,
         medium=medium,
@@ -72,6 +76,8 @@ def save_image_record_embedding(
         artist=record.artist,
         date=record.date,
         thumbnail_url=record.thumbnail_url,
+        thumbnail_width=record.thumbnail_width,
+        thumbnail_height=record.thumbnail_height,
         credit_line=record.credit_line,
         object_name=record.object_name,
         medium=record.medium,

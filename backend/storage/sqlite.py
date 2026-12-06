@@ -22,6 +22,14 @@ def get_connection() -> sqlite3.Connection:
     return connection
 
 
+def thumbnail_dimensions_sql(connection: sqlite3.Connection) -> str:
+    columns = {row["name"] for row in connection.execute("PRAGMA table_info(images)")}
+    return ", ".join(
+        name if name in columns else f"NULL AS {name}"
+        for name in ("thumbnail_width", "thumbnail_height")
+    )
+
+
 def random_image_rows(k: int, exclude_ids: set[int]) -> list[sqlite3.Row]:
     with closing(get_connection()) as connection:
         available = [
@@ -32,10 +40,12 @@ def random_image_rows(k: int, exclude_ids: set[int]) -> list[sqlite3.Row]:
         if not ids:
             return []
         placeholders = ",".join("?" for _ in ids)
+        thumbnail_dimensions = thumbnail_dimensions_sql(connection)
         rows = connection.execute(
             f"""
             SELECT id, title, artist, date, image_url,
                    COALESCE(NULLIF(thumbnail_url, ''), image_url) AS thumbnail_url,
+                   {thumbnail_dimensions},
                    source_page_url AS met_page_url, credit_line,
                    source_institution AS museum, object_name, medium, dimensions,
                    height, width, department, classification, culture, period,
@@ -61,6 +71,8 @@ def init_db() -> None:
                 artist TEXT,
                 date TEXT,
                 thumbnail_url TEXT,
+                thumbnail_width INTEGER,
+                thumbnail_height INTEGER,
                 credit_line TEXT,
                 object_name TEXT,
                 medium TEXT,
@@ -189,6 +201,8 @@ def _ensure_image_columns(conn: sqlite3.Connection) -> None:
         "artist",
         "date",
         "thumbnail_url",
+        "thumbnail_width",
+        "thumbnail_height",
         "credit_line",
         "object_name",
         "medium",
@@ -206,7 +220,11 @@ def _ensure_image_columns(conn: sqlite3.Connection) -> None:
         "is_public_domain",
     ):
         if column not in columns:
-            column_type = "INTEGER" if column == "is_public_domain" else "TEXT"
+            column_type = (
+                "INTEGER"
+                if column in {"is_public_domain", "thumbnail_width", "thumbnail_height"}
+                else "TEXT"
+            )
             conn.execute(f"ALTER TABLE images ADD COLUMN {column} {column_type}")
 
 
@@ -327,6 +345,8 @@ def insert_embedding(
     country: str | None = None,
     accession_number: str | None = None,
     is_public_domain: bool | None = None,
+    thumbnail_width: int | None = None,
+    thumbnail_height: int | None = None,
 ) -> bool:
     vector = list(embedding)
     with closing(get_connection()) as conn:
@@ -334,18 +354,27 @@ def insert_embedding(
             """
             INSERT INTO images (
                 image_url, source_page_url, title, artist, date, thumbnail_url,
+                thumbnail_width, thumbnail_height,
                 credit_line, object_name, medium, dimensions, height, width,
                 department, classification, culture, period, dynasty, reign,
                 country, accession_number, is_public_domain, source_type,
                 source_institution
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(image_url) DO UPDATE SET
                 title = COALESCE(images.title, excluded.title),
                 source_page_url = COALESCE(images.source_page_url, excluded.source_page_url),
                 artist = COALESCE(images.artist, excluded.artist),
                 date = COALESCE(images.date, excluded.date),
                 thumbnail_url = COALESCE(images.thumbnail_url, excluded.thumbnail_url),
+                thumbnail_width = CASE
+                    WHEN images.thumbnail_url IS NULL OR images.thumbnail_url = excluded.thumbnail_url
+                    THEN COALESCE(images.thumbnail_width, excluded.thumbnail_width)
+                    ELSE images.thumbnail_width END,
+                thumbnail_height = CASE
+                    WHEN images.thumbnail_url IS NULL OR images.thumbnail_url = excluded.thumbnail_url
+                    THEN COALESCE(images.thumbnail_height, excluded.thumbnail_height)
+                    ELSE images.thumbnail_height END,
                 credit_line = COALESCE(images.credit_line, excluded.credit_line),
                 object_name = COALESCE(images.object_name, excluded.object_name),
                 medium = COALESCE(images.medium, excluded.medium),
@@ -376,6 +405,8 @@ def insert_embedding(
                 artist,
                 date,
                 thumbnail_url or url,
+                thumbnail_width,
+                thumbnail_height,
                 credit_line,
                 object_name,
                 medium,
@@ -479,6 +510,8 @@ def update_image_metadata(
                 title = ?,
                 artist = ?,
                 date = ?,
+                thumbnail_width = CASE WHEN thumbnail_url IS NOT ? THEN NULL ELSE thumbnail_width END,
+                thumbnail_height = CASE WHEN thumbnail_url IS NOT ? THEN NULL ELSE thumbnail_height END,
                 thumbnail_url = ?,
                 credit_line = ?,
                 object_name = ?,
@@ -503,6 +536,8 @@ def update_image_metadata(
                 title,
                 artist,
                 date,
+                thumbnail_url,
+                thumbnail_url,
                 thumbnail_url,
                 credit_line,
                 object_name,

@@ -10,6 +10,8 @@ class ArtworkResponse(BaseModel):
     date: str | None
     image_url: str
     thumbnail_url: str | None
+    thumbnail_width: int | None = None
+    thumbnail_height: int | None = None
     met_page_url: str | None
     credit_line: str | None
     object_name: str | None
