@@ -12,9 +12,11 @@ import numpy as np
 
 from backend.config import MODEL_NAME, MODEL_REVISION
 from backend.search.index import SearchIndex, load_search_index_from_connection
+from backend.storage.sqlite import thumbnail_dimensions_sql
 
 _METADATA_COLUMNS = (
     "id", "title", "artist", "date", "image_url", "thumbnail_url",
+    "thumbnail_width", "thumbnail_height",
     "source_page_url", "credit_line", "source_institution", "object_name",
     "medium", "dimensions", "height", "width", "department",
     "classification", "culture", "period", "dynasty", "reign", "country",
@@ -41,8 +43,15 @@ def create_snapshot(database: Path, output: Path) -> None:
             source.execute("BEGIN")
             indexes = load_search_index_from_connection(source)
             columns = ", ".join(_METADATA_COLUMNS)
+            source_columns = ", ".join(
+                thumbnail_dimensions_sql(source)
+                if column == "thumbnail_width"
+                else column
+                for column in _METADATA_COLUMNS
+                if column != "thumbnail_height"
+            )
             definitions = ", ".join(
-                f"{column} {'INTEGER PRIMARY KEY' if column == 'id' else 'INTEGER' if column == 'is_public_domain' else 'TEXT'}"
+                f"{column} {'INTEGER PRIMARY KEY' if column == 'id' else 'INTEGER' if column in {'is_public_domain', 'thumbnail_width', 'thumbnail_height'} else 'TEXT'}"
                 for column in _METADATA_COLUMNS
             )
             placeholders = ", ".join("?" for _ in _METADATA_COLUMNS)
@@ -50,7 +59,7 @@ def create_snapshot(database: Path, output: Path) -> None:
                 metadata.execute(f"CREATE TABLE images ({definitions})")
                 metadata.executemany(
                     f"INSERT INTO images ({columns}) VALUES ({placeholders})",
-                    source.execute(f"SELECT {columns} FROM images"),
+                    source.execute(f"SELECT {source_columns} FROM images"),
                 )
                 metadata.commit()
 

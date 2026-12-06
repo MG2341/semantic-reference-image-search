@@ -11,7 +11,7 @@ from numpy.typing import NDArray
 
 from backend.config import MODEL_NAME, MODEL_REVISION
 from backend.search.search_service import normalize_embedding
-from backend.storage.sqlite import get_connection
+from backend.storage.sqlite import get_connection, thumbnail_dimensions_sql
 
 
 @dataclass(frozen=True)
@@ -40,6 +40,8 @@ class SearchMatch:
     country: str | None = None
     accession_number: str | None = None
     is_public_domain: bool | None = None
+    thumbnail_width: int | None = None
+    thumbnail_height: int | None = None
 
 
 @dataclass(frozen=True)
@@ -114,13 +116,14 @@ def search_index(
     ids = [int(index.ids[position]) for position in order]
     placeholders = ",".join("?" for _ in ids)
     with closing(get_connection()) as connection:
+        thumbnail_dimensions = thumbnail_dimensions_sql(connection)
         rows = connection.execute(
             f"""
             SELECT id, title, artist, date, image_url, thumbnail_url,
                    source_page_url, credit_line, source_institution, object_name,
                    medium, dimensions, height, width, department, classification,
                    culture, period, dynasty, reign, country, accession_number,
-                   is_public_domain
+                   is_public_domain, {thumbnail_dimensions}
             FROM images
             WHERE id IN ({placeholders})
             """,
@@ -144,6 +147,8 @@ def _match_from_row(row: Row, score: float) -> SearchMatch:
         date=row["date"],
         image_url=row["image_url"],
         thumbnail_url=row["thumbnail_url"] or row["image_url"],
+        thumbnail_width=row["thumbnail_width"],
+        thumbnail_height=row["thumbnail_height"],
         met_page_url=row["source_page_url"],
         credit_line=row["credit_line"],
         museum=row["source_institution"],

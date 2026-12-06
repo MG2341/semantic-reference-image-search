@@ -172,6 +172,23 @@ public `objectURL`, plus artwork metadata such as artist, object type, medium,
 dimensions, department, classification, culture, period, and accession number.
 It leaves the stored embeddings unchanged.
 
+### Thumbnail dimensions
+
+The gallery uses thumbnail pixel dimensions to reserve space before loading.
+When the thumbnail is the image already downloaded during ingestion, its
+dimensions are saved automatically. To fill in missing dimensions, first
+back up the full SQLite database, then run a bounded batch:
+
+```powershell
+python -m scripts.backfill_thumbnail_dimensions --max-images 100 --delay 1
+```
+
+The command downloads thumbnails from their source hosts; respect their usage
+policies. Use the printed last ID with `--after-id` to continue, and rerun
+without `--after-id` to retry failures. It does not update a deployed snapshot:
+regenerate and redeploy the snapshot after backfilling. Old snapshots continue
+to work without dimensions.
+
 ## Cleveland Museum of Art ingestion
 
 The Cleveland adapter uses the museum's Open Access API and stores its web
@@ -344,9 +361,12 @@ On opening the page, a random gallery is displayed. The Random gallery button
 loads another selection, excluding random images already displayed during the
 current page visit. After all available images have been shown, a message is
 displayed; reloading the page starts a new visit.
-Thumbnails keep their natural proportions in responsive columns. The browser
-may rebalance the columns as images load or more results are added, moving
-existing cards.
+Thumbnails keep their natural proportions in responsive columns. At a fixed
+viewport size, images and appended results keep existing cards in place. If
+dimensions are unknown, the page waits for thumbnail loading before displaying
+the batch; failed or timed-out thumbnails show a placeholder. Resizing across
+column breakpoints rearranges the gallery. If a thumbnail loads after its
+placeholder appears, it keeps the placeholder's proportions to avoid movement.
 
 When the search field receives focus, the page sends one `POST /api/warmup-text`
 request per page view, allowing the text encoder to load while the user types.

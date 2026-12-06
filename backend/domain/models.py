@@ -40,3 +40,5 @@ class ImageRecord:
     country: str | None = None
     accession_number: str | None = None
     is_public_domain: bool | None = None
+    thumbnail_width: int | None = None
+    thumbnail_height: int | None = None

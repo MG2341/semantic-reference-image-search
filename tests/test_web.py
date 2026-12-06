@@ -112,6 +112,8 @@ def test_search_endpoint_loads_resources_at_startup(monkeypatch):
         "date": "1900",
         "image_url": "https://example.com/full.jpg",
         "thumbnail_url": "https://example.com/thumb.jpg",
+        "thumbnail_width": None,
+        "thumbnail_height": None,
         "met_page_url": "https://example.com/met/7",
         "credit_line": "Gift",
         "museum": None,

@@ -88,10 +88,13 @@ def test_snapshot_preserves_search_results_and_contains_only_metadata(
             label=name,
             embedding=vector,
             thumbnail_url=f"https://example.com/{name}-thumbnail",
+            thumbnail_width=320,
+            thumbnail_height=240,
         )
     expected = search_index([1.0, 0.2], 2, load_search_index())
     assert expected[0].image_url == "https://example.com/first"
     assert expected[0].thumbnail_url == "https://example.com/first-thumbnail"
+    assert (expected[0].thumbnail_width, expected[0].thumbnail_height) == (320, 240)
     directory = tmp_path / "snapshot"
     search_snapshot.create_snapshot(sqlite.DB_PATH, directory)
     monkeypatch.setattr(sqlite, "DB_PATH", directory / "metadata.sqlite3")
@@ -116,6 +119,8 @@ def test_random_gallery_excludes_seen_images_and_handles_exhaustion(
             url=f"https://example.com/image-{i}",
             label=f"Image {i}",
             embedding=[1.0, 0.0],
+            thumbnail_width=320,
+            thumbnail_height=240,
         )
     if snapshot:
         directory = tmp_path / "snapshot"
@@ -139,12 +144,34 @@ def test_random_gallery_excludes_seen_images_and_handles_exhaustion(
             assert len(items) == len(ids) == 2
             assert not seen.intersection(ids)
             assert all(item["thumbnail_url"] == item["image_url"] for item in items)
+            assert all((item["thumbnail_width"], item["thumbnail_height"]) == (320, 240)
+                       for item in items)
             assert all("score" not in item for item in items)
             seen.update(ids)
 
         assert client.post("/gallery/random?k=2", json={"exclude_ids": list(seen)}).json() == []
         assert client.post("/gallery/random?k=101", json={"exclude_ids": []}).status_code == 422
         assert client.post("/gallery/random", json={"exclude_ids": [0]}).status_code == 422
+
+
+def test_search_random_gallery_and_new_snapshots_support_old_metadata(
+    search_database, tmp_path, monkeypatch
+):
+    sqlite.insert_embedding("https://example.com/one", "one", [1.0, 0.0])
+    index = load_search_index()
+    with sqlite.get_connection() as connection:
+        connection.execute("ALTER TABLE images DROP COLUMN thumbnail_width")
+        connection.execute("ALTER TABLE images DROP COLUMN thumbnail_height")
+    match = search_index([1.0, 0.0], 1, index)[0]
+    assert (match.thumbnail_width, match.thumbnail_height) == (None, None)
+    row = sqlite.random_image_rows(1, set())[0]
+    assert (row["thumbnail_width"], row["thumbnail_height"]) == (None, None)
+
+    directory = tmp_path / "legacy-snapshot"
+    search_snapshot.create_snapshot(sqlite.DB_PATH, directory)
+    monkeypatch.setattr(sqlite, "DB_PATH", directory / "metadata.sqlite3")
+    match = search_index([1.0, 0.0], 1, search_snapshot.load_snapshot(directory))[0]
+    assert (match.thumbnail_width, match.thumbnail_height) == (None, None)
 
 
 def test_snapshot_rejects_mismatched_model_and_corrupt_files(

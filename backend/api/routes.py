@@ -110,6 +110,8 @@ def _to_response(match: SearchMatch) -> SearchResponse:
         date=match.date,
         image_url=match.image_url,
         thumbnail_url=match.thumbnail_url,
+        thumbnail_width=match.thumbnail_width,
+        thumbnail_height=match.thumbnail_height,
         met_page_url=match.met_page_url,
         credit_line=match.credit_line,
         museum=match.museum,
