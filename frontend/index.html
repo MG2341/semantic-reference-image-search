@@ -13,10 +13,34 @@
       <h1 data-text="heading"></h1>
       <p data-text="description"></p>
       <form id="search-form">
-        <input class="search-control" id="query" name="query" type="search" autocomplete="off">
-        <button class="search-control image-picker" id="image-search-button" type="button" data-text="chooseImage"></button>
-        <input id="image-input" type="file" accept="image/*" hidden>
-        <button class="search-control" type="submit" data-text="search"></button>
+        <div class="search-controls">
+          <input class="search-control" id="query" name="query" type="search" autocomplete="off">
+          <button class="search-control image-picker" id="image-search-button" type="button" data-text="chooseImage"></button>
+          <input id="image-input" type="file" accept="image/*" hidden>
+          <button class="search-control" type="submit" data-text="search"></button>
+        </div>
+        <fieldset class="search-filters">
+          <legend data-text="filtersLabel"></legend>
+          <label class="search-filter" for="source-category">
+            <span data-text="sourceCategoryLabel"></span>
+            <select class="search-filter-control" id="source-category">
+              <option value="" data-text="allSources"></option>
+              <option value="museum" data-text="museumSource"></option>
+              <option value="reference_website" data-text="referenceWebsiteSource"></option>
+              <option value="movie_screencaps_website" data-text="movieScreencapsSource"></option>
+              <option value="other" data-text="otherSource"></option>
+              <option value="unknown" data-text="unknownSource"></option>
+            </select>
+          </label>
+          <label class="search-filter" for="date-from">
+            <span data-text="fromYearLabel"></span>
+            <input class="search-filter-control" id="date-from" type="number" min="1" max="9999" step="1">
+          </label>
+          <label class="search-filter" for="date-to">
+            <span data-text="toYearLabel"></span>
+            <input class="search-filter-control" id="date-to" type="number" min="1" max="9999" step="1">
+          </label>
+        </fieldset>
       </form>
       <div id="text-warmup" class="text-warmup" role="status" aria-live="polite"></div>
       <div id="image-warmup" class="image-warmup" role="status" aria-live="polite"></div>
