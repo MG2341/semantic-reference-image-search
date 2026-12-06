@@ -333,6 +333,21 @@ in-memory vectors, and retrieve metadata for the best matches from SQLite:
 GET http://127.0.0.1:8000/search?q=a+red+flower&k=24
 ```
 
+Search accepts optional `source_category`, `date_from`, `date_to`, `medium`, and
+`object_type` query parameters. Date bounds are inclusive and match artworks
+whose normalized date interval overlaps the requested interval; records with
+unrecognized dates are excluded when a date filter is used. Medium and object
+type filters match the complete normalized value: capitalization and repeated
+whitespace are ignored, but different phrases are not treated as synonyms.
+The UI provides typeahead suggestions for available values. For example:
+
+```text
+GET http://127.0.0.1:8000/search?q=a+red+flower&source_category=museum&date_from=1900&date_to=1925&medium=drawing+on+paper&object_type=painting
+```
+
+The same filters are available on `/search/image`.
+Typeahead options are available from `/api/filter-suggestions?field=medium&prefix=draw`
+or with `field=object_type`.
 Each result includes the stored artwork metadata and its cosine-similarity
 score. `image_url` is the stored image URL, `thumbnail_url` is the thumbnail
 (or the image URL when no separate thumbnail is stored), and `met_page_url`
@@ -394,10 +409,19 @@ the model name and revision, so changing models does not silently mix
 incompatible vectors. Existing databases using the old `image_embeddings`
 table are migrated on initialization.
 Image metadata includes `source_institution` separately from `source_type`.
-Generic API records use `Unknown` unless a scraper supplies an institution;
-the Met adapter explicitly assigns `The Metropolitan Museum of Art`. Future
+`source_type` describes the image (for example, `master_artwork`), while
+`source_category` describes the source website (`museum`, `reference_website`,
+`movie_screencaps_website`, `other`, or `unknown`). Museum adapters assign
+`museum`; generic API scrapes can set `--source-category`. Existing rows with a
+known `source_institution` are migrated as `museum`. Generic API records use
+`Unknown` as the institution unless a scraper supplies one; the Met adapter
+explicitly assigns `The Metropolitan Museum of Art`. Future
 metadata can be added with a schema migration and backfilled by requesting each row's
-`source_page_url`; embeddings do not need to be regenerated.
+`source_page_url`; embeddings do not need to be regenerated. The original `date`
+text is preserved, with parseable years normalized to inclusive
+`date_start_year` and `date_end_year` bounds for filtering. Circa dates use their
+nominal year; century shorthand such as `1800s` maps to 1800-1899, decade
+shorthand such as `1960s` maps to 1960-1969, and unrecognized dates remain unset.
 
 The project intentionally does not include generic HTML scraping or the
 WetCanvas-specific scraper. Sources should be added only through APIs with

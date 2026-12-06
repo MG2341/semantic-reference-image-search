@@ -1,16 +1,128 @@
+from io import BytesIO
+
 import pytest
 from fastapi.testclient import TestClient
+from PIL import Image
 
 import web
+from backend.bootstrap import Encoder
 from backend.search import search_snapshot
 from backend.storage import sqlite
 from backend.search.index import load_search_index, search_index
+
+
+class _SearchEmbedding:
+    def __getitem__(self, index):
+        assert index == 0
+        return self
+
+    def tolist(self):
+        return [1.0, 0.0]
 
 
 @pytest.fixture
 def search_database(tmp_path, monkeypatch):
     monkeypatch.setattr(sqlite, "DB_PATH", tmp_path / "search.db")
     sqlite.init_db()
+
+
+def test_search_endpoints_filter_by_source_and_overlapping_dates(
+    search_database, monkeypatch
+):
+    images = [
+        (
+            "museum-range",
+            [0.8, 0.6],
+            "museum",
+            "1920–1930",
+            "Painting",
+            "Drawing on paper",
+        ),
+        ("museum-old", [1.0, 0.0], "museum", "1890", "Painting", "Oil on canvas"),
+        (
+            "reference-range",
+            [0.99, 0.01],
+            "reference_website",
+            "1910",
+            "Painting",
+            "DRAWING ON PAPER",
+        ),
+        ("museum-unknown-date", [0.95, 0.05], "museum", "n.d.", "Sculpture", None),
+    ]
+    for title, vector, category, date, object_type, medium in images:
+        sqlite.insert_embedding(
+            f"https://example.com/{title}",
+            title,
+            vector,
+            date=date,
+            source_category=category,
+            object_name=object_type,
+            medium=medium,
+        )
+
+    encoder = Encoder(
+        "model",
+        "processor",
+        lambda *args: _SearchEmbedding(),
+        lambda *args: _SearchEmbedding(),
+    )
+    monkeypatch.setattr(web, "initialize_database", lambda: None)
+    monkeypatch.setattr(web, "load_encoder", lambda: encoder)
+    monkeypatch.setattr(web, "load_search_index", load_search_index)
+    monkeypatch.setattr(web, "SEARCH_SNAPSHOT_DIR", None)
+
+    image_bytes = BytesIO()
+    Image.new("RGB", (1, 1), color="white").save(image_bytes, format="PNG")
+    filters = {
+        "source_category": "museum",
+        "date_from": 1900,
+        "date_to": 1925,
+        "medium": "  DRAWING   ON PAPER ",
+        "object_type": "painting",
+    }
+
+    with TestClient(web.app) as client:
+        text_response = client.get("/search", params={"q": "painting", **filters})
+        image_response = client.post(
+            "/search/image",
+            params=filters,
+            files={"file": ("reference.png", image_bytes.getvalue(), "image/png")},
+        )
+        empty_response = client.get(
+            "/search",
+            params={"q": "painting", "source_category": "movie_screencaps_website"},
+        )
+        invalid_range_response = client.get(
+            "/search",
+            params={"q": "painting", "date_from": 1925, "date_to": 1900},
+        )
+        invalid_medium_response = client.get(
+            "/search",
+            params={"q": "painting", "medium": "   "},
+        )
+        medium_suggestions = client.get(
+            "/api/filter-suggestions",
+            params={"field": "medium", "prefix": "draw"},
+        )
+        object_type_suggestions = client.get(
+            "/api/filter-suggestions",
+            params={"field": "object_type", "prefix": "PAI"},
+        )
+
+    assert text_response.status_code == 200
+    assert [item["title"] for item in text_response.json()] == ["museum-range"]
+    assert image_response.status_code == 200
+    assert [item["title"] for item in image_response.json()] == ["museum-range"]
+    assert empty_response.status_code == 200
+    assert empty_response.json() == []
+    assert invalid_range_response.status_code == 422
+    assert invalid_medium_response.status_code == 422
+    assert medium_suggestions.status_code == 200
+    assert {value.casefold() for value in medium_suggestions.json()} == {
+        "drawing on paper"
+    }
+    assert object_type_suggestions.status_code == 200
+    assert object_type_suggestions.json() == ["Painting"]
 
 
 def test_numpy_search_matches_existing_search_and_loads_snapshot(search_database):
@@ -32,6 +144,15 @@ def test_numpy_search_matches_existing_search_and_loads_snapshot(search_database
     assert [match.score for match in actual] == pytest.approx(
         [1 / 1.04**0.5, 1 / 1.04**0.5, 0.2 / 1.04**0.5], abs=1e-6
     )
+    with sqlite.get_connection() as connection:
+        far_id = connection.execute(
+            "SELECT id FROM images WHERE title = 'far'"
+        ).fetchone()["id"]
+    assert [
+        match.title
+        for match in search_index([1.0, 0.0], 3, index, allowed_ids={far_id})
+    ] == ["far"]
+    assert search_index([1.0, 0.0], 3, index, allowed_ids=set()) == []
 
     sqlite.insert_embedding(
         url="https://example.com/new", label="new", embedding=[1.0, 0.0]

@@ -11,7 +11,24 @@ SourceType = Literal[
     "unknown",
 ]
 
+SourceCategory = Literal[
+    "museum",
+    "reference_website",
+    "movie_screencaps_website",
+    "other",
+    "unknown",
+]
+
+SOURCE_CATEGORIES: tuple[SourceCategory, ...] = (
+    "museum",
+    "reference_website",
+    "movie_screencaps_website",
+    "other",
+    "unknown",
+)
+
 DEFAULT_SOURCE_INSTITUTION = "Unknown"
+DEFAULT_SOURCE_CATEGORY: SourceCategory = "unknown"
 MET_SOURCE_INSTITUTION = "The Metropolitan Museum of Art"
 
 
@@ -42,3 +59,4 @@ class ImageRecord:
     is_public_domain: bool | None = None
     thumbnail_width: int | None = None
     thumbnail_height: int | None = None
+    source_category: SourceCategory = DEFAULT_SOURCE_CATEGORY

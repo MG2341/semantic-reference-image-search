@@ -3,21 +3,35 @@ from __future__ import annotations
 import math
 import time
 from collections import deque
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, File, HTTPException, Query, Request, UploadFile
 from fastapi.responses import Response
 from PIL import Image
 
 from backend.api.schemas import ArtworkResponse, RandomGalleryRequest, SearchResponse
+from backend.domain.metadata_normalization import normalize_filter_value
+from backend.domain.models import SourceCategory
 from backend.search.image_service import prepare_image_for_search
-from backend.search.index import SearchMatch, search_index
-from backend.storage.sqlite import random_image_rows
+from backend.search.index import SearchIndex, SearchMatch, search_index
+from backend.storage.sqlite import (
+    filter_value_suggestions,
+    random_image_rows,
+    search_candidate_ids,
+)
 
 router = APIRouter()
 
 WARMUP_LIMIT = 30
 WARMUP_WINDOW_SECONDS = 60
+
+
+@router.get("/api/filter-suggestions", response_model=list[str])
+def get_filter_suggestions(
+    field: Literal["medium", "object_type"],
+    prefix: Annotated[str, Query(min_length=2)],
+) -> list[str]:
+    return filter_value_suggestions(field, prefix)
 
 
 def _check_warmup_rate_limit(request: Request, timestamps: deque, kind: str) -> None:
@@ -54,13 +68,30 @@ def search(
     request: Request,
     q: Annotated[str, Query(min_length=1)],
     k: Annotated[int, Query(ge=1, le=100)] = 24,
+    source_category: SourceCategory | None = None,
+    date_from: Annotated[int | None, Query(ge=1, le=9999)] = None,
+    date_to: Annotated[int | None, Query(ge=1, le=9999)] = None,
+    medium: str | None = None,
+    object_type: str | None = None,
 ) -> list[SearchResponse]:
     if not q.strip():
         raise HTTPException(status_code=400, detail="q cannot be empty")
+    _validate_date_filter(date_from, date_to)
+    normalized_medium = _normalize_metadata_filter(medium, "medium")
+    normalized_object_type = _normalize_metadata_filter(object_type, "object_type")
 
     encoder = request.app.state.encoder
     text_embedding = encoder.get_text_embedding(encoder.model, encoder.processor, q)[0]
-    matches = search_index(text_embedding.tolist(), k, request.app.state.search_index)
+    matches = _search_matches(
+        text_embedding.tolist(),
+        k,
+        request.app.state.search_index,
+        source_category,
+        date_from,
+        date_to,
+        normalized_medium,
+        normalized_object_type,
+    )
     return [_to_response(match) for match in matches]
 
 
@@ -80,7 +111,15 @@ async def search_by_image(
     request: Request,
     file: UploadFile = File(...),
     k: Annotated[int, Query(ge=1, le=100)] = 24,
+    source_category: SourceCategory | None = None,
+    date_from: Annotated[int | None, Query(ge=1, le=9999)] = None,
+    date_to: Annotated[int | None, Query(ge=1, le=9999)] = None,
+    medium: str | None = None,
+    object_type: str | None = None,
 ) -> list[SearchResponse]:
+    _validate_date_filter(date_from, date_to)
+    normalized_medium = _normalize_metadata_filter(medium, "medium")
+    normalized_object_type = _normalize_metadata_filter(object_type, "object_type")
     if not file.content_type or not file.content_type.startswith("image/"):
         raise HTTPException(
             status_code=415,
@@ -98,8 +137,65 @@ async def search_by_image(
 
     encoder = request.app.state.encoder
     image_embedding = encoder.get_image_embedding(encoder.model, encoder.processor, image)[0]
-    matches = search_index(image_embedding.tolist(), k, request.app.state.search_index)
+    matches = _search_matches(
+        image_embedding.tolist(),
+        k,
+        request.app.state.search_index,
+        source_category,
+        date_from,
+        date_to,
+        normalized_medium,
+        normalized_object_type,
+    )
     return [_to_response(match) for match in matches]
+
+
+def _validate_date_filter(date_from: int | None, date_to: int | None) -> None:
+    if date_from is not None and date_to is not None and date_from > date_to:
+        raise HTTPException(
+            status_code=422,
+            detail="date_from must not be later than date_to",
+        )
+
+
+def _normalize_metadata_filter(value: str | None, name: str) -> str | None:
+    if value is None:
+        return None
+    normalized = normalize_filter_value(value)
+    if normalized is None:
+        raise HTTPException(status_code=422, detail=f"{name} must not be empty")
+    return normalized
+
+
+def _search_matches(
+    embedding: list[float],
+    k: int,
+    indexes: dict[int, SearchIndex],
+    source_category: SourceCategory | None,
+    date_from: int | None,
+    date_to: int | None,
+    medium: str | None,
+    object_type: str | None,
+) -> list[SearchMatch]:
+    if all(
+        value is None
+        for value in (
+            source_category,
+            date_from,
+            date_to,
+            medium,
+            object_type,
+        )
+    ):
+        return search_index(embedding, k, indexes)
+    allowed_ids = search_candidate_ids(
+        source_category,
+        date_from,
+        date_to,
+        medium,
+        object_type,
+    )
+    return search_index(embedding, k, indexes, allowed_ids)
 
 
 def _to_response(match: SearchMatch) -> SearchResponse:

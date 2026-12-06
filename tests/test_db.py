@@ -2,6 +2,8 @@ import json
 import sqlite3
 from contextlib import closing
 
+import pytest
+
 from backend.ingestion.met import extract_met_metadata
 from backend.storage import sqlite
 
@@ -28,7 +30,9 @@ def test_insert_embedding_stores_json_vector(tmp_path, monkeypatch):
     )
 
 
-def test_init_db_adds_source_institution_to_existing_images(tmp_path, monkeypatch):
+def test_init_db_adds_source_institution_and_category_to_existing_images(
+    tmp_path, monkeypatch
+):
     database_path = tmp_path / "existing.db"
     monkeypatch.setattr(sqlite, "DB_PATH", database_path)
 
@@ -40,6 +44,7 @@ def test_init_db_adds_source_institution_to_existing_images(tmp_path, monkeypatc
                 image_url TEXT NOT NULL UNIQUE,
                 source_page_url TEXT NOT NULL,
                 title TEXT,
+                date TEXT,
                 source_type TEXT NOT NULL DEFAULT 'unknown',
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
                 last_checked_at TEXT
@@ -47,8 +52,12 @@ def test_init_db_adds_source_institution_to_existing_images(tmp_path, monkeypatc
             """
         )
         connection.execute(
-            "INSERT INTO images (image_url, source_page_url) VALUES (?, ?)",
-            ("https://example.com/existing.jpg", "https://example.com"),
+            "INSERT INTO images (image_url, source_page_url, date) VALUES (?, ?, ?)",
+            (
+                "https://example.com/existing.jpg",
+                "https://example.com",
+                "1920–1925",
+            ),
         )
         connection.commit()
 
@@ -56,10 +65,268 @@ def test_init_db_adds_source_institution_to_existing_images(tmp_path, monkeypatc
 
     with closing(sqlite3.connect(database_path)) as connection:
         row = connection.execute(
-            "SELECT source_institution FROM images"
+            "SELECT source_institution, source_category, "
+            "date_start_year, date_end_year FROM images"
         ).fetchone()
 
-    assert row == ("Unknown",)
+    assert row == ("Unknown", "unknown", 1920, 1925)
+
+
+def test_init_db_backfills_normalized_object_type_and_medium(tmp_path, monkeypatch):
+    database_path = tmp_path / "normalized-metadata.db"
+    monkeypatch.setattr(sqlite, "DB_PATH", database_path)
+
+    with sqlite3.connect(database_path) as connection:
+        connection.execute(
+            """
+            CREATE TABLE images (
+                id INTEGER PRIMARY KEY,
+                image_url TEXT NOT NULL UNIQUE,
+                source_page_url TEXT NOT NULL,
+                object_name TEXT,
+                medium TEXT
+            )
+            """
+        )
+        connection.execute(
+            """
+            INSERT INTO images (image_url, source_page_url, object_name, medium)
+            VALUES (?, ?, ?, ?)
+            """,
+            (
+                "https://example.com/existing.jpg",
+                "https://example.com",
+                "  Painting\t ",
+                "  Drawing   on   PAPER ",
+            ),
+        )
+        connection.commit()
+
+    sqlite.init_db()
+
+    with closing(sqlite3.connect(database_path)) as connection:
+        row = connection.execute(
+            """
+            SELECT object_name, object_type_normalized,
+                   medium, medium_normalized
+            FROM images
+            """
+        ).fetchone()
+
+    assert row == (
+        "  Painting\t ",
+        "painting",
+        "  Drawing   on   PAPER ",
+        "drawing on paper",
+    )
+
+
+def test_insert_embedding_stores_normalized_object_type_and_medium(
+    tmp_path, monkeypatch
+):
+    database_path = tmp_path / "normalized-insert.db"
+    monkeypatch.setattr(sqlite, "DB_PATH", database_path)
+
+    sqlite.init_db()
+    sqlite.insert_embedding(
+        "https://example.com/image.jpg",
+        "Example",
+        [1.0],
+        object_name="  Painting ",
+        medium=" Drawing ",
+    )
+
+    with closing(sqlite3.connect(database_path)) as connection:
+        row = connection.execute(
+            """
+            SELECT object_name, object_type_normalized, medium, medium_normalized
+            FROM images
+            """
+        ).fetchone()
+
+    assert row == ("  Painting ", "painting", " Drawing ", "drawing")
+
+
+def test_update_image_metadata_refreshes_normalized_object_type_and_medium(
+    tmp_path, monkeypatch
+):
+    database_path = tmp_path / "normalized-update.db"
+    monkeypatch.setattr(sqlite, "DB_PATH", database_path)
+
+    sqlite.init_db()
+    image_url = "https://example.com/image.jpg"
+    sqlite.insert_embedding(
+        image_url,
+        "Example",
+        [1.0],
+        object_name="Sculpture",
+        medium="Clay",
+    )
+    metadata = extract_met_metadata(
+        {
+            "primaryImage": image_url,
+            "primaryImageSmall": image_url,
+            "objectName": "  Painting ",
+            "medium": " Drawing ",
+        },
+        1,
+    )
+    sqlite.update_image_metadata(
+        1, **{key: value for key, value in metadata.items() if key != "image_url"}
+    )
+
+    with closing(sqlite3.connect(database_path)) as connection:
+        row = connection.execute(
+            """
+            SELECT object_name, object_type_normalized, medium, medium_normalized
+            FROM images
+            """
+        ).fetchone()
+
+    assert row == ("Painting", "painting", "Drawing", "drawing")
+
+
+def test_init_db_backfills_source_category_from_existing_institution(
+    tmp_path, monkeypatch
+):
+    database_path = tmp_path / "existing-institution.db"
+    monkeypatch.setattr(sqlite, "DB_PATH", database_path)
+
+    with sqlite3.connect(database_path) as connection:
+        connection.execute(
+            """
+            CREATE TABLE images (
+                id INTEGER PRIMARY KEY,
+                image_url TEXT NOT NULL UNIQUE,
+                source_page_url TEXT NOT NULL,
+                source_institution TEXT NOT NULL DEFAULT 'Unknown'
+            )
+            """
+        )
+        connection.executemany(
+            "INSERT INTO images (image_url, source_page_url, source_institution) "
+            "VALUES (?, ?, ?)",
+            [
+                ("https://example.com/museum.jpg", "https://museum.example", "Example Museum"),
+                ("https://example.com/unknown.jpg", "https://example.com", "Unknown"),
+            ],
+        )
+        connection.commit()
+
+    sqlite.init_db()
+
+    with closing(sqlite3.connect(database_path)) as connection:
+        rows = connection.execute(
+            "SELECT source_institution, source_category FROM images ORDER BY id"
+        ).fetchall()
+
+    assert rows == [("Example Museum", "museum"), ("Unknown", "unknown")]
+
+
+def test_insert_embedding_stores_source_category(tmp_path, monkeypatch):
+    database_path = tmp_path / "source-category.db"
+    monkeypatch.setattr(sqlite, "DB_PATH", database_path)
+
+    sqlite.init_db()
+    sqlite.insert_embedding(
+        "https://example.com/reference.jpg",
+        "Reference",
+        [1.0, 0.0],
+        date="c. 1900",
+        source_category="reference_website",
+    )
+
+    with closing(sqlite3.connect(database_path)) as connection:
+        row = connection.execute(
+            "SELECT source_category, date_start_year, date_end_year FROM images"
+        ).fetchone()
+        view_row = connection.execute(
+            "SELECT source_category FROM image_embeddings"
+        ).fetchone()
+
+    assert row == ("reference_website", 1900, 1900)
+    assert view_row == ("reference_website",)
+
+
+def test_search_candidate_ids_match_category_and_overlapping_dates(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setattr(sqlite, "DB_PATH", tmp_path / "search-candidates.db")
+    sqlite.init_db()
+    images = [
+        ("museum-range", "museum", "1920–1930", "Painting", "Drawing on paper"),
+        ("museum-old", "museum", "1890", "Painting", "Oil on canvas"),
+        (
+            "reference-range",
+            "reference_website",
+            "1910",
+            "Painting",
+            "DRAWING ON PAPER",
+        ),
+        ("museum-unknown-date", "museum", "n.d.", "Sculpture", None),
+    ]
+    for title, category, date, object_type, medium in images:
+        sqlite.insert_embedding(
+            f"https://example.com/{title}",
+            title,
+            [1.0, 0.0],
+            date=date,
+            source_category=category,
+            object_name=object_type,
+            medium=medium,
+        )
+
+    with closing(sqlite.get_connection()) as connection:
+        expected = {
+            row["id"]
+            for row in connection.execute(
+                "SELECT id FROM images WHERE title = 'museum-range'"
+            )
+        }
+        expected_medium = {
+            row["id"]
+            for row in connection.execute(
+                """
+                SELECT id FROM images
+                WHERE medium_normalized = 'drawing on paper'
+                """
+            )
+        }
+        expected_object_type = {
+            row["id"]
+            for row in connection.execute(
+                "SELECT id FROM images WHERE object_type_normalized = 'painting'"
+            )
+        }
+
+    assert sqlite.search_candidate_ids(
+        source_category="museum", date_from=1900, date_to=1925
+    ) == expected
+    assert sqlite.search_candidate_ids(source_category="movie_screencaps_website") == set()
+    assert sqlite.search_candidate_ids(medium=" \tDRAWING  ON  PAPER ") == expected_medium
+    assert sqlite.search_candidate_ids(object_type="PAINTING") == expected_object_type
+    assert sqlite.search_candidate_ids(
+        source_category="museum",
+        date_from=1900,
+        date_to=1925,
+        medium="drawing on paper",
+        object_type="painting",
+    ) == expected
+
+
+def test_search_candidate_ids_reject_reversed_year_bounds(tmp_path, monkeypatch):
+    monkeypatch.setattr(sqlite, "DB_PATH", tmp_path / "invalid-search-range.db")
+    sqlite.init_db()
+
+    with pytest.raises(ValueError, match="date_from must not be later"):
+        sqlite.search_candidate_ids(date_from=1925, date_to=1900)
+
+
+def test_search_candidate_ids_reject_empty_metadata_filters():
+    with pytest.raises(ValueError, match="medium must not be empty"):
+        sqlite.search_candidate_ids(medium=" \t ")
+    with pytest.raises(ValueError, match="object_type must not be empty"):
+        sqlite.search_candidate_ids(object_type=" ")
 
 
 def test_init_db_repairs_embedding_dimension_metadata(tmp_path, monkeypatch):

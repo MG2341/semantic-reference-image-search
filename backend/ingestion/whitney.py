@@ -48,6 +48,7 @@ def extract_whitney_metadata(record: Mapping[str, Any]) -> dict[str, Any]:
         "classification": classification,
         "accession_number": _string_value(attributes, "accession_number"),
         "source_institution": WHITNEY_SOURCE_INSTITUTION,
+        "source_category": "museum",
     }
 
 

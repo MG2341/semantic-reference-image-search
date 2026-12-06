@@ -28,6 +28,7 @@ def extract_met_metadata(record: Mapping[str, Any], object_id: int) -> dict[str,
             or f"https://www.metmuseum.org/art/collection/search/{object_id}"
         ),
         "source_institution": MET_SOURCE_INSTITUTION,
+        "source_category": "museum",
         "title": _string_value(record, "title"),
         "artist": _string_value(record, "artistDisplayName"),
         "date": _string_value(record, "objectDate"),

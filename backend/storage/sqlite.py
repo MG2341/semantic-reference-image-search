@@ -6,13 +6,21 @@ import secrets
 import sqlite3
 from collections.abc import Sequence
 from contextlib import closing
+from typing import Literal
 
 from backend.config import MODEL_NAME, MODEL_REVISION, SQLITE_DB_PATH
-from backend.domain.models import DEFAULT_SOURCE_INSTITUTION
+from backend.domain.date_range import parse_artwork_date_range
+from backend.domain.metadata_normalization import normalize_filter_value
+from backend.domain.models import (
+    DEFAULT_SOURCE_CATEGORY,
+    DEFAULT_SOURCE_INSTITUTION,
+    SourceCategory,
+)
 
 DB_PATH = SQLITE_DB_PATH
 DEFAULT_SOURCE_TYPE = "unknown"
 SQLITE_VARIABLE_BATCH_SIZE = 900
+FILTER_SUGGESTION_LIMIT = 20
 
 
 def get_connection() -> sqlite3.Connection:
@@ -59,6 +67,92 @@ def random_image_rows(k: int, exclude_ids: set[int]) -> list[sqlite3.Row]:
     return [rows_by_id[image_id] for image_id in ids]
 
 
+def search_candidate_ids(
+    source_category: SourceCategory | None = None,
+    date_from: int | None = None,
+    date_to: int | None = None,
+    medium: str | None = None,
+    object_type: str | None = None,
+) -> set[int] | None:
+    if date_from is not None and date_to is not None and date_from > date_to:
+        raise ValueError("date_from must not be later than date_to")
+    if medium is not None:
+        medium = normalize_filter_value(medium)
+        if medium is None:
+            raise ValueError("medium must not be empty")
+    if object_type is not None:
+        object_type = normalize_filter_value(object_type)
+        if object_type is None:
+            raise ValueError("object_type must not be empty")
+    if all(
+        value is None
+        for value in (source_category, date_from, date_to, medium, object_type)
+    ):
+        return None
+
+    conditions = []
+    parameters: list[str | int] = []
+    if source_category is not None:
+        conditions.append("source_category = ?")
+        parameters.append(source_category)
+    if date_from is not None or date_to is not None:
+        conditions.extend(
+            ("date_start_year IS NOT NULL", "date_end_year IS NOT NULL")
+        )
+        if date_from is not None:
+            conditions.append("date_end_year >= ?")
+            parameters.append(date_from)
+        if date_to is not None:
+            conditions.append("date_start_year <= ?")
+            parameters.append(date_to)
+    if medium is not None:
+        conditions.append("medium_normalized = ?")
+        parameters.append(medium)
+    if object_type is not None:
+        conditions.append("object_type_normalized = ?")
+        parameters.append(object_type)
+
+    with closing(get_connection()) as connection:
+        rows = connection.execute(
+            f"SELECT id FROM images WHERE {' AND '.join(conditions)}",
+            parameters,
+        ).fetchall()
+    return {int(row["id"]) for row in rows}
+
+
+def filter_value_suggestions(
+    field: Literal["medium", "object_type"],
+    prefix: str,
+) -> list[str]:
+    if field == "medium":
+        normalized_column, raw_column = "medium_normalized", "medium"
+    elif field == "object_type":
+        normalized_column, raw_column = "object_type_normalized", "object_name"
+    else:
+        raise ValueError(f"Unsupported filter field: {field}")
+    normalized_prefix = normalize_filter_value(prefix)
+    if normalized_prefix is None:
+        return []
+    escaped_prefix = (
+        normalized_prefix.replace("\\", "\\\\")
+        .replace("%", "\\%")
+        .replace("_", "\\_")
+    )
+    with closing(get_connection()) as connection:
+        rows = connection.execute(
+            f"""
+            SELECT MIN({raw_column}) AS suggestion
+            FROM images
+            WHERE {normalized_column} LIKE ? ESCAPE '\\'
+            GROUP BY {normalized_column}
+            ORDER BY {normalized_column}
+            LIMIT ?
+            """,
+            (f"{escaped_prefix}%", FILTER_SUGGESTION_LIMIT),
+        ).fetchall()
+    return [str(row["suggestion"]) for row in rows if row["suggestion"]]
+
+
 def init_db() -> None:
     with closing(get_connection()) as conn:
         conn.executescript(
@@ -70,12 +164,16 @@ def init_db() -> None:
                 title TEXT,
                 artist TEXT,
                 date TEXT,
+                date_start_year INTEGER,
+                date_end_year INTEGER,
                 thumbnail_url TEXT,
                 thumbnail_width INTEGER,
                 thumbnail_height INTEGER,
                 credit_line TEXT,
                 object_name TEXT,
+                object_type_normalized TEXT,
                 medium TEXT,
+                medium_normalized TEXT,
                 dimensions TEXT,
                 height TEXT,
                 width TEXT,
@@ -89,6 +187,7 @@ def init_db() -> None:
                 accession_number TEXT,
                 is_public_domain INTEGER,
                 source_type TEXT NOT NULL DEFAULT 'unknown',
+                source_category TEXT NOT NULL DEFAULT 'unknown',
                 source_institution TEXT NOT NULL DEFAULT 'Unknown',
                 created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
                 last_checked_at TEXT
@@ -125,7 +224,8 @@ def init_db() -> None:
                    images.title AS label,
                    images.source_type,
                    images.source_institution,
-                   embeddings.vector AS embedding
+                   embeddings.vector AS embedding,
+                   images.source_category
             FROM images
             JOIN embeddings ON embeddings.image_id = images.id
             """
@@ -192,10 +292,30 @@ def _ensure_image_columns(conn: sqlite3.Connection) -> None:
     columns = {
         row["name"] for row in conn.execute("PRAGMA table_info(images)").fetchall()
     }
+    missing_date_year_columns = any(
+        column not in columns for column in ("date_start_year", "date_end_year")
+    )
+    missing_normalized_columns = any(
+        column not in columns
+        for column in ("object_type_normalized", "medium_normalized")
+    )
+    for column in ("date_start_year", "date_end_year"):
+        if column not in columns:
+            conn.execute(f"ALTER TABLE images ADD COLUMN {column} INTEGER")
     if "source_institution" not in columns:
         conn.execute(
             "ALTER TABLE images ADD COLUMN source_institution TEXT NOT NULL "
             "DEFAULT 'Unknown'"
+        )
+    if "source_category" not in columns:
+        conn.execute(
+            "ALTER TABLE images ADD COLUMN source_category TEXT NOT NULL "
+            "DEFAULT 'unknown'"
+        )
+        conn.execute(
+            "UPDATE images SET source_category = 'museum' "
+            "WHERE source_institution IS NOT NULL AND source_institution != ?",
+            (DEFAULT_SOURCE_INSTITUTION,),
         )
     for column in (
         "artist",
@@ -205,7 +325,9 @@ def _ensure_image_columns(conn: sqlite3.Connection) -> None:
         "thumbnail_height",
         "credit_line",
         "object_name",
+        "object_type_normalized",
         "medium",
+        "medium_normalized",
         "dimensions",
         "height",
         "width",
@@ -226,6 +348,38 @@ def _ensure_image_columns(conn: sqlite3.Connection) -> None:
                 else "TEXT"
             )
             conn.execute(f"ALTER TABLE images ADD COLUMN {column} {column_type}")
+    if missing_normalized_columns:
+        rows = conn.execute(
+            "SELECT id, object_name, medium FROM images"
+        ).fetchall()
+        conn.executemany(
+            """
+            UPDATE images
+            SET object_type_normalized = ?, medium_normalized = ?
+            WHERE id = ?
+            """,
+            [
+                (
+                    normalize_filter_value(row["object_name"]),
+                    normalize_filter_value(row["medium"]),
+                    row["id"],
+                )
+                for row in rows
+            ],
+        )
+    if missing_date_year_columns:
+        rows = conn.execute(
+            "SELECT id, date FROM images WHERE date IS NOT NULL"
+        ).fetchall()
+        updates = []
+        for row in rows:
+            start_year, end_year = parse_artwork_date_range(row["date"])
+            if start_year is not None and end_year is not None:
+                updates.append((start_year, end_year, row["id"]))
+        conn.executemany(
+            "UPDATE images SET date_start_year = ?, date_end_year = ? WHERE id = ?",
+            updates,
+        )
 
 
 def _migrate_met_source_urls(conn: sqlite3.Connection) -> None:
@@ -347,25 +501,37 @@ def insert_embedding(
     is_public_domain: bool | None = None,
     thumbnail_width: int | None = None,
     thumbnail_height: int | None = None,
+    source_category: SourceCategory = DEFAULT_SOURCE_CATEGORY,
 ) -> bool:
     vector = list(embedding)
+    date_start_year, date_end_year = parse_artwork_date_range(date)
     with closing(get_connection()) as conn:
         conn.execute(
             """
             INSERT INTO images (
-                image_url, source_page_url, title, artist, date, thumbnail_url,
+                image_url, source_page_url, title, artist, date,
+                date_start_year, date_end_year, thumbnail_url,
                 thumbnail_width, thumbnail_height,
-                credit_line, object_name, medium, dimensions, height, width,
+                credit_line, object_name, object_type_normalized, medium,
+                medium_normalized, dimensions, height, width,
                 department, classification, culture, period, dynasty, reign,
                 country, accession_number, is_public_domain, source_type,
-                source_institution
+                source_category, source_institution
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(image_url) DO UPDATE SET
                 title = COALESCE(images.title, excluded.title),
                 source_page_url = COALESCE(images.source_page_url, excluded.source_page_url),
                 artist = COALESCE(images.artist, excluded.artist),
                 date = COALESCE(images.date, excluded.date),
+                date_start_year = CASE
+                    WHEN images.date IS NULL THEN excluded.date_start_year
+                    ELSE images.date_start_year
+                END,
+                date_end_year = CASE
+                    WHEN images.date IS NULL THEN excluded.date_end_year
+                    ELSE images.date_end_year
+                END,
                 thumbnail_url = COALESCE(images.thumbnail_url, excluded.thumbnail_url),
                 thumbnail_width = CASE
                     WHEN images.thumbnail_url IS NULL OR images.thumbnail_url = excluded.thumbnail_url
@@ -377,7 +543,17 @@ def insert_embedding(
                     ELSE images.thumbnail_height END,
                 credit_line = COALESCE(images.credit_line, excluded.credit_line),
                 object_name = COALESCE(images.object_name, excluded.object_name),
+                object_type_normalized = CASE
+                    WHEN images.object_name IS NULL
+                    THEN excluded.object_type_normalized
+                    ELSE images.object_type_normalized
+                END,
                 medium = COALESCE(images.medium, excluded.medium),
+                medium_normalized = CASE
+                    WHEN images.medium IS NULL
+                    THEN excluded.medium_normalized
+                    ELSE images.medium_normalized
+                END,
                 dimensions = COALESCE(images.dimensions, excluded.dimensions),
                 height = COALESCE(images.height, excluded.height),
                 width = COALESCE(images.width, excluded.width),
@@ -394,6 +570,11 @@ def insert_embedding(
                 is_public_domain = COALESCE(
                     images.is_public_domain, excluded.is_public_domain
                 ),
+                source_category = CASE
+                    WHEN images.source_category = 'unknown'
+                    THEN excluded.source_category
+                    ELSE images.source_category
+                END,
                 source_institution = COALESCE(
                     images.source_institution, excluded.source_institution
                 )
@@ -404,12 +585,16 @@ def insert_embedding(
                 label,
                 artist,
                 date,
+                date_start_year,
+                date_end_year,
                 thumbnail_url or url,
                 thumbnail_width,
                 thumbnail_height,
                 credit_line,
                 object_name,
+                normalize_filter_value(object_name),
                 medium,
+                normalize_filter_value(medium),
                 dimensions,
                 height,
                 width,
@@ -423,6 +608,7 @@ def insert_embedding(
                 accession_number,
                 is_public_domain,
                 source_type,
+                source_category,
                 source_institution,
             ),
         )
@@ -481,6 +667,7 @@ def update_image_metadata(
     *,
     source_page_url: str,
     source_institution: str,
+    source_category: SourceCategory,
     title: str | None,
     artist: str | None,
     date: str | None,
@@ -501,21 +688,27 @@ def update_image_metadata(
     accession_number: str | None,
     is_public_domain: bool | None,
 ) -> None:
+    date_start_year, date_end_year = parse_artwork_date_range(date)
     with closing(get_connection()) as conn:
         conn.execute(
             """
             UPDATE images
             SET source_page_url = ?,
                 source_institution = ?,
+                source_category = ?,
                 title = ?,
                 artist = ?,
                 date = ?,
+                date_start_year = ?,
+                date_end_year = ?,
                 thumbnail_width = CASE WHEN thumbnail_url IS NOT ? THEN NULL ELSE thumbnail_width END,
                 thumbnail_height = CASE WHEN thumbnail_url IS NOT ? THEN NULL ELSE thumbnail_height END,
                 thumbnail_url = ?,
                 credit_line = ?,
                 object_name = ?,
+                object_type_normalized = ?,
                 medium = ?,
+                medium_normalized = ?,
                 dimensions = ?,
                 height = ?,
                 width = ?,
@@ -533,15 +726,20 @@ def update_image_metadata(
             (
                 source_page_url,
                 source_institution,
+                source_category,
                 title,
                 artist,
                 date,
+                date_start_year,
+                date_end_year,
                 thumbnail_url,
                 thumbnail_url,
                 thumbnail_url,
                 credit_line,
                 object_name,
+                normalize_filter_value(object_name),
                 medium,
+                normalize_filter_value(medium),
                 dimensions,
                 height,
                 width,

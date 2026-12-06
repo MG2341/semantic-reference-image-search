@@ -1,5 +1,5 @@
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 import pytest
 from playwright.sync_api import Browser, Page, Route, expect, sync_playwright
@@ -84,6 +84,10 @@ def _open_page(
             route.fulfill(content_type=content_type, body=asset.read_text(encoding="utf-8"))
         elif url.netloc == "viewer.example.test" and url.path.startswith("/api/warmup-"):
             route.fulfill(status=204)
+        elif url.netloc == "viewer.example.test" and url.path == "/api/filter-suggestions":
+            field = parse_qs(url.query).get("field", [""])[0]
+            suggestions = ["Drawing on paper"] if field == "medium" else ["Painting"]
+            route.fulfill(json=suggestions)
         elif url.netloc == "viewer.example.test" and url.path == "/gallery/random":
             body = request.post_data_json
             if random_requests is not None:
@@ -202,6 +206,66 @@ def test_text_search_opens_image_details_and_restores_focus(page: Page):
     page.keyboard.press("Escape")
     expect(dialog).not_to_be_visible()
     expect(card).to_be_focused()
+
+
+def test_search_filters_are_sent_for_text_and_image_search(page: Page):
+    requests = _open_page(page, [_result()])
+    page.locator("#source-category").select_option("museum")
+    page.locator("#date-from").fill("1900")
+    page.locator("#date-to").fill("1925")
+    medium_input = page.locator("#medium-filter")
+    medium_input.fill("dr")
+    expect(page.locator("#medium-options option")).to_have_count(1)
+    medium_input.fill("Drawing on paper")
+    object_type_input = page.locator("#object-type-filter")
+    object_type_input.fill("pa")
+    expect(page.locator("#object-type-options option")).to_have_count(1)
+    object_type_input.fill("Painting")
+
+    page.get_by_role("button", name="a stormy sea at night").click()
+    expect(page.get_by_role("button", name="View artwork: A painting")).to_be_visible()
+    text_request = next(
+        url for method, url in requests
+        if method == "GET" and urlparse(url).path == "/search"
+    )
+    assert parse_qs(urlparse(text_request).query) == {
+        "q": ["a stormy sea at night"],
+        "k": ["100"],
+        "source_category": ["museum"],
+        "date_from": ["1900"],
+        "date_to": ["1925"],
+        "medium": ["Drawing on paper"],
+        "object_type": ["Painting"],
+    }
+
+    page.locator("#image-input").set_input_files(
+        {"name": "reference.png", "mimeType": "image/png", "buffer": b"test"}
+    )
+    page.get_by_role("button", name="Search", exact=True).click()
+    image_request = next(
+        url for method, url in requests
+        if method == "POST" and urlparse(url).path == "/search/image"
+    )
+    assert parse_qs(urlparse(image_request).query) == {
+        "k": ["100"],
+        "source_category": ["museum"],
+        "date_from": ["1900"],
+        "date_to": ["1925"],
+        "medium": ["Drawing on paper"],
+        "object_type": ["Painting"],
+    }
+
+
+def test_reversed_year_filter_is_explained_without_searching(page: Page):
+    requests = _open_page(page, [_result()])
+    page.locator("#date-from").fill("1925")
+    page.locator("#date-to").fill("1900")
+    page.get_by_role("button", name="a stormy sea at night").click()
+
+    expect(page.locator("#status")).to_have_text(
+        "Use years from 1 to 9999, with From year no later than To year."
+    )
+    assert not any(urlparse(url).path == "/search" for _, url in requests)
 
 
 @pytest.mark.parametrize("viewport", [

@@ -18,6 +18,7 @@ def test_generic_scrape_entrypoint_help_from_another_directory(script, tmp_path)
         text=True,
     )
     assert "--next-url-field" in result.stdout
+    assert "--source-category" in result.stdout
 
 
 @pytest.mark.parametrize("script", [ROOT / "met_scrape.py", ROOT / "scripts" / "met_scrape.py"])
@@ -82,10 +83,15 @@ def test_scrape_api_passes_pagination_options(monkeypatch):
             records_path=None,
             max_pages=4,
             next_url_field="next",
+            source_category="movie_screencaps_website",
         )
         == 0
     )
-    assert observed == {"max_pages": 4, "next_url_field": "next"}
+    assert observed == {
+        "max_pages": 4,
+        "next_url_field": "next",
+        "source_category": "movie_screencaps_website",
+    }
 
 
 def test_met_all_uses_max_images_for_results_and_batch_size_for_scan(

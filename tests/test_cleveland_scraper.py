@@ -42,6 +42,7 @@ def test_extract_cleveland_metadata_maps_artwork_record():
     assert image["height"] == "0.1"
     assert image["width"] == "0.2"
     assert image["source_institution"] == "Cleveland Museum of Art"
+    assert image["source_category"] == "museum"
     assert image["is_public_domain"] is True
 
 

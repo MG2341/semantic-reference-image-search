@@ -1,6 +1,11 @@
 from __future__ import annotations
 
-from backend.domain.models import DEFAULT_SOURCE_INSTITUTION, ImageRecord
+from backend.domain.models import (
+    DEFAULT_SOURCE_CATEGORY,
+    DEFAULT_SOURCE_INSTITUTION,
+    ImageRecord,
+    SourceCategory,
+)
 from backend.storage.sqlite import insert_embedding
 
 
@@ -31,12 +36,14 @@ def save_image_embedding(
     is_public_domain: bool | None = None,
     thumbnail_width: int | None = None,
     thumbnail_height: int | None = None,
+    source_category: SourceCategory = DEFAULT_SOURCE_CATEGORY,
 ) -> bool:
     return insert_embedding(
         url=url,
         label=label,
         embedding=embedding,
         source_type=source_type,
+        source_category=source_category,
         source_page_url=source_page_url,
         source_institution=source_institution,
         artist=artist,
@@ -71,6 +78,7 @@ def save_image_record_embedding(
         label=record.title or f"Scraped from {record.source_page_url}",
         embedding=embedding,
         source_type=record.source_type,
+        source_category=record.source_category,
         source_page_url=record.source_page_url,
         source_institution=record.source_institution,
         artist=record.artist,
