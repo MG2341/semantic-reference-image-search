@@ -1,5 +1,7 @@
 import pytest
+from fastapi.testclient import TestClient
 
+import web
 from backend.search import search_snapshot
 from backend.storage import sqlite
 from backend.search.index import load_search_index, search_index
@@ -103,6 +105,46 @@ def test_snapshot_preserves_search_results_and_contains_only_metadata(
             )
         }
     assert tables == {"images"}
+
+
+@pytest.mark.parametrize("snapshot", [False, True])
+def test_random_gallery_excludes_seen_images_and_handles_exhaustion(
+    search_database, tmp_path, monkeypatch, snapshot
+):
+    for i in range(1, 7):
+        sqlite.insert_embedding(
+            url=f"https://example.com/image-{i}",
+            label=f"Image {i}",
+            embedding=[1.0, 0.0],
+        )
+    if snapshot:
+        directory = tmp_path / "snapshot"
+        search_snapshot.create_snapshot(sqlite.DB_PATH, directory)
+        monkeypatch.setattr(sqlite, "DB_PATH", directory / "metadata.sqlite3")
+
+    monkeypatch.setattr(web, "initialize_database", lambda: None)
+    monkeypatch.setattr(web, "load_encoder", lambda: object())
+    monkeypatch.setattr(web, "load_search_index", lambda: {})
+    monkeypatch.setattr(web, "SEARCH_SNAPSHOT_DIR", None)
+    seen = set()
+    with TestClient(web.app) as client:
+        for _ in range(3):
+            response = client.post(
+                "/gallery/random?k=2",
+                json={"exclude_ids": list(seen) + list(range(10000, 11200))},
+            )
+            assert response.status_code == 200
+            items = response.json()
+            ids = {item["id"] for item in items}
+            assert len(items) == len(ids) == 2
+            assert not seen.intersection(ids)
+            assert all(item["thumbnail_url"] == item["image_url"] for item in items)
+            assert all("score" not in item for item in items)
+            seen.update(ids)
+
+        assert client.post("/gallery/random?k=2", json={"exclude_ids": list(seen)}).json() == []
+        assert client.post("/gallery/random?k=101", json={"exclude_ids": []}).status_code == 422
+        assert client.post("/gallery/random", json={"exclude_ids": [0]}).status_code == 422
 
 
 def test_snapshot_rejects_mismatched_model_and_corrupt_files(

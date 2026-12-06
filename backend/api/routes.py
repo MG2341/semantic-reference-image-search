@@ -9,9 +9,10 @@ from fastapi import APIRouter, File, HTTPException, Query, Request, UploadFile
 from fastapi.responses import Response
 from PIL import Image
 
-from backend.api.schemas import SearchResponse
+from backend.api.schemas import ArtworkResponse, RandomGalleryRequest, SearchResponse
 from backend.search.image_service import prepare_image_for_search
 from backend.search.index import SearchMatch, search_index
+from backend.storage.sqlite import random_image_rows
 
 router = APIRouter()
 
@@ -61,6 +62,17 @@ def search(
     text_embedding = encoder.get_text_embedding(encoder.model, encoder.processor, q)[0]
     matches = search_index(text_embedding.tolist(), k, request.app.state.search_index)
     return [_to_response(match) for match in matches]
+
+
+@router.post("/gallery/random", response_model=list[ArtworkResponse])
+def random_gallery(
+    body: RandomGalleryRequest,
+    k: Annotated[int, Query(ge=1, le=100)] = 100,
+) -> list[ArtworkResponse]:
+    return [
+        ArtworkResponse(**dict(row))
+        for row in random_image_rows(k, set(body.exclude_ids))
+    ]
 
 
 @router.post("/search/image", response_model=list[SearchResponse])
