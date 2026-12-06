@@ -3,7 +3,7 @@ from __future__ import annotations
 import math
 import time
 from collections import deque
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, File, HTTPException, Query, Request, UploadFile
 from fastapi.responses import Response
@@ -14,12 +14,24 @@ from backend.domain.metadata_normalization import normalize_filter_value
 from backend.domain.models import SourceCategory
 from backend.search.image_service import prepare_image_for_search
 from backend.search.index import SearchIndex, SearchMatch, search_index
-from backend.storage.sqlite import random_image_rows, search_candidate_ids
+from backend.storage.sqlite import (
+    filter_value_suggestions,
+    random_image_rows,
+    search_candidate_ids,
+)
 
 router = APIRouter()
 
 WARMUP_LIMIT = 30
 WARMUP_WINDOW_SECONDS = 60
+
+
+@router.get("/api/filter-suggestions", response_model=list[str])
+def get_filter_suggestions(
+    field: Literal["medium", "object_type"],
+    prefix: Annotated[str, Query(min_length=2)],
+) -> list[str]:
+    return filter_value_suggestions(field, prefix)
 
 
 def _check_warmup_rate_limit(request: Request, timestamps: deque, kind: str) -> None:

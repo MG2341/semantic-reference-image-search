@@ -100,6 +100,14 @@ def test_search_endpoints_filter_by_source_and_overlapping_dates(
             "/search",
             params={"q": "painting", "medium": "   "},
         )
+        medium_suggestions = client.get(
+            "/api/filter-suggestions",
+            params={"field": "medium", "prefix": "draw"},
+        )
+        object_type_suggestions = client.get(
+            "/api/filter-suggestions",
+            params={"field": "object_type", "prefix": "PAI"},
+        )
 
     assert text_response.status_code == 200
     assert [item["title"] for item in text_response.json()] == ["museum-range"]
@@ -109,6 +117,12 @@ def test_search_endpoints_filter_by_source_and_overlapping_dates(
     assert empty_response.json() == []
     assert invalid_range_response.status_code == 422
     assert invalid_medium_response.status_code == 422
+    assert medium_suggestions.status_code == 200
+    assert {value.casefold() for value in medium_suggestions.json()} == {
+        "drawing on paper"
+    }
+    assert object_type_suggestions.status_code == 200
+    assert object_type_suggestions.json() == ["Painting"]
 
 
 def test_numpy_search_matches_existing_search_and_loads_snapshot(search_database):

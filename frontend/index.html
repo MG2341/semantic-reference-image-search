@@ -40,6 +40,16 @@
             <span data-text="toYearLabel"></span>
             <input class="search-filter-control" id="date-to" type="number" min="1" max="9999" step="1">
           </label>
+          <label class="search-filter" for="medium-filter">
+            <span data-text="mediumLabel"></span>
+            <input class="search-filter-control" id="medium-filter" type="text" list="medium-options" autocomplete="off">
+            <datalist id="medium-options"></datalist>
+          </label>
+          <label class="search-filter" for="object-type-filter">
+            <span data-text="objectNameLabel"></span>
+            <input class="search-filter-control" id="object-type-filter" type="text" list="object-type-options" autocomplete="off">
+            <datalist id="object-type-options"></datalist>
+          </label>
         </fieldset>
       </form>
       <div id="text-warmup" class="text-warmup" role="status" aria-live="polite"></div>

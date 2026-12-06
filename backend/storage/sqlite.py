@@ -6,6 +6,7 @@ import secrets
 import sqlite3
 from collections.abc import Sequence
 from contextlib import closing
+from typing import Literal
 
 from backend.config import MODEL_NAME, MODEL_REVISION, SQLITE_DB_PATH
 from backend.domain.date_range import parse_artwork_date_range
@@ -19,6 +20,7 @@ from backend.domain.models import (
 DB_PATH = SQLITE_DB_PATH
 DEFAULT_SOURCE_TYPE = "unknown"
 SQLITE_VARIABLE_BATCH_SIZE = 900
+FILTER_SUGGESTION_LIMIT = 20
 
 
 def get_connection() -> sqlite3.Connection:
@@ -116,6 +118,39 @@ def search_candidate_ids(
             parameters,
         ).fetchall()
     return {int(row["id"]) for row in rows}
+
+
+def filter_value_suggestions(
+    field: Literal["medium", "object_type"],
+    prefix: str,
+) -> list[str]:
+    if field == "medium":
+        normalized_column, raw_column = "medium_normalized", "medium"
+    elif field == "object_type":
+        normalized_column, raw_column = "object_type_normalized", "object_name"
+    else:
+        raise ValueError(f"Unsupported filter field: {field}")
+    normalized_prefix = normalize_filter_value(prefix)
+    if normalized_prefix is None:
+        return []
+    escaped_prefix = (
+        normalized_prefix.replace("\\", "\\\\")
+        .replace("%", "\\%")
+        .replace("_", "\\_")
+    )
+    with closing(get_connection()) as connection:
+        rows = connection.execute(
+            f"""
+            SELECT MIN({raw_column}) AS suggestion
+            FROM images
+            WHERE {normalized_column} LIKE ? ESCAPE '\\'
+            GROUP BY {normalized_column}
+            ORDER BY {normalized_column}
+            LIMIT ?
+            """,
+            (f"{escaped_prefix}%", FILTER_SUGGESTION_LIMIT),
+        ).fetchall()
+    return [str(row["suggestion"]) for row in rows if row["suggestion"]]
 
 
 def init_db() -> None:
