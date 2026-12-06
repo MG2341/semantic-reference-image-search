@@ -19,8 +19,8 @@ _METADATA_COLUMNS = (
     "image_url", "thumbnail_url",
     "thumbnail_width", "thumbnail_height",
     "source_page_url", "credit_line", "source_institution", "source_category",
-    "object_name",
-    "medium", "dimensions", "height", "width", "department",
+    "object_name", "object_type_normalized",
+    "medium", "medium_normalized", "dimensions", "height", "width", "department",
     "classification", "culture", "period", "dynasty", "reign", "country",
     "accession_number", "is_public_domain",
 )
