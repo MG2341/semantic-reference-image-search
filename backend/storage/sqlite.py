@@ -9,6 +9,7 @@ from contextlib import closing
 
 from backend.config import MODEL_NAME, MODEL_REVISION, SQLITE_DB_PATH
 from backend.domain.date_range import parse_artwork_date_range
+from backend.domain.metadata_normalization import normalize_filter_value
 from backend.domain.models import (
     DEFAULT_SOURCE_CATEGORY,
     DEFAULT_SOURCE_INSTITUTION,
@@ -116,7 +117,9 @@ def init_db() -> None:
                 thumbnail_height INTEGER,
                 credit_line TEXT,
                 object_name TEXT,
+                object_type_normalized TEXT,
                 medium TEXT,
+                medium_normalized TEXT,
                 dimensions TEXT,
                 height TEXT,
                 width TEXT,
@@ -238,6 +241,10 @@ def _ensure_image_columns(conn: sqlite3.Connection) -> None:
     missing_date_year_columns = any(
         column not in columns for column in ("date_start_year", "date_end_year")
     )
+    missing_normalized_columns = any(
+        column not in columns
+        for column in ("object_type_normalized", "medium_normalized")
+    )
     for column in ("date_start_year", "date_end_year"):
         if column not in columns:
             conn.execute(f"ALTER TABLE images ADD COLUMN {column} INTEGER")
@@ -264,7 +271,9 @@ def _ensure_image_columns(conn: sqlite3.Connection) -> None:
         "thumbnail_height",
         "credit_line",
         "object_name",
+        "object_type_normalized",
         "medium",
+        "medium_normalized",
         "dimensions",
         "height",
         "width",
@@ -285,6 +294,25 @@ def _ensure_image_columns(conn: sqlite3.Connection) -> None:
                 else "TEXT"
             )
             conn.execute(f"ALTER TABLE images ADD COLUMN {column} {column_type}")
+    if missing_normalized_columns:
+        rows = conn.execute(
+            "SELECT id, object_name, medium FROM images"
+        ).fetchall()
+        conn.executemany(
+            """
+            UPDATE images
+            SET object_type_normalized = ?, medium_normalized = ?
+            WHERE id = ?
+            """,
+            [
+                (
+                    normalize_filter_value(row["object_name"]),
+                    normalize_filter_value(row["medium"]),
+                    row["id"],
+                )
+                for row in rows
+            ],
+        )
     if missing_date_year_columns:
         rows = conn.execute(
             "SELECT id, date FROM images WHERE date IS NOT NULL"
@@ -430,12 +458,13 @@ def insert_embedding(
                 image_url, source_page_url, title, artist, date,
                 date_start_year, date_end_year, thumbnail_url,
                 thumbnail_width, thumbnail_height,
-                credit_line, object_name, medium, dimensions, height, width,
+                credit_line, object_name, object_type_normalized, medium,
+                medium_normalized, dimensions, height, width,
                 department, classification, culture, period, dynasty, reign,
                 country, accession_number, is_public_domain, source_type,
                 source_category, source_institution
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(image_url) DO UPDATE SET
                 title = COALESCE(images.title, excluded.title),
                 source_page_url = COALESCE(images.source_page_url, excluded.source_page_url),
@@ -460,7 +489,17 @@ def insert_embedding(
                     ELSE images.thumbnail_height END,
                 credit_line = COALESCE(images.credit_line, excluded.credit_line),
                 object_name = COALESCE(images.object_name, excluded.object_name),
+                object_type_normalized = CASE
+                    WHEN images.object_name IS NULL
+                    THEN excluded.object_type_normalized
+                    ELSE images.object_type_normalized
+                END,
                 medium = COALESCE(images.medium, excluded.medium),
+                medium_normalized = CASE
+                    WHEN images.medium IS NULL
+                    THEN excluded.medium_normalized
+                    ELSE images.medium_normalized
+                END,
                 dimensions = COALESCE(images.dimensions, excluded.dimensions),
                 height = COALESCE(images.height, excluded.height),
                 width = COALESCE(images.width, excluded.width),
@@ -499,7 +538,9 @@ def insert_embedding(
                 thumbnail_height,
                 credit_line,
                 object_name,
+                normalize_filter_value(object_name),
                 medium,
+                normalize_filter_value(medium),
                 dimensions,
                 height,
                 width,
@@ -611,7 +652,9 @@ def update_image_metadata(
                 thumbnail_url = ?,
                 credit_line = ?,
                 object_name = ?,
+                object_type_normalized = ?,
                 medium = ?,
+                medium_normalized = ?,
                 dimensions = ?,
                 height = ?,
                 width = ?,
@@ -640,7 +683,9 @@ def update_image_metadata(
                 thumbnail_url,
                 credit_line,
                 object_name,
+                normalize_filter_value(object_name),
                 medium,
+                normalize_filter_value(medium),
                 dimensions,
                 height,
                 width,

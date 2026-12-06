@@ -72,6 +72,120 @@ def test_init_db_adds_source_institution_and_category_to_existing_images(
     assert row == ("Unknown", "unknown", 1920, 1925)
 
 
+def test_init_db_backfills_normalized_object_type_and_medium(tmp_path, monkeypatch):
+    database_path = tmp_path / "normalized-metadata.db"
+    monkeypatch.setattr(sqlite, "DB_PATH", database_path)
+
+    with sqlite3.connect(database_path) as connection:
+        connection.execute(
+            """
+            CREATE TABLE images (
+                id INTEGER PRIMARY KEY,
+                image_url TEXT NOT NULL UNIQUE,
+                source_page_url TEXT NOT NULL,
+                object_name TEXT,
+                medium TEXT
+            )
+            """
+        )
+        connection.execute(
+            """
+            INSERT INTO images (image_url, source_page_url, object_name, medium)
+            VALUES (?, ?, ?, ?)
+            """,
+            (
+                "https://example.com/existing.jpg",
+                "https://example.com",
+                "  Painting\t ",
+                "  Drawing   on   PAPER ",
+            ),
+        )
+        connection.commit()
+
+    sqlite.init_db()
+
+    with closing(sqlite3.connect(database_path)) as connection:
+        row = connection.execute(
+            """
+            SELECT object_name, object_type_normalized,
+                   medium, medium_normalized
+            FROM images
+            """
+        ).fetchone()
+
+    assert row == (
+        "  Painting\t ",
+        "painting",
+        "  Drawing   on   PAPER ",
+        "drawing on paper",
+    )
+
+
+def test_insert_embedding_stores_normalized_object_type_and_medium(
+    tmp_path, monkeypatch
+):
+    database_path = tmp_path / "normalized-insert.db"
+    monkeypatch.setattr(sqlite, "DB_PATH", database_path)
+
+    sqlite.init_db()
+    sqlite.insert_embedding(
+        "https://example.com/image.jpg",
+        "Example",
+        [1.0],
+        object_name="  Painting ",
+        medium=" Drawing ",
+    )
+
+    with closing(sqlite3.connect(database_path)) as connection:
+        row = connection.execute(
+            """
+            SELECT object_name, object_type_normalized, medium, medium_normalized
+            FROM images
+            """
+        ).fetchone()
+
+    assert row == ("  Painting ", "painting", " Drawing ", "drawing")
+
+
+def test_update_image_metadata_refreshes_normalized_object_type_and_medium(
+    tmp_path, monkeypatch
+):
+    database_path = tmp_path / "normalized-update.db"
+    monkeypatch.setattr(sqlite, "DB_PATH", database_path)
+
+    sqlite.init_db()
+    image_url = "https://example.com/image.jpg"
+    sqlite.insert_embedding(
+        image_url,
+        "Example",
+        [1.0],
+        object_name="Sculpture",
+        medium="Clay",
+    )
+    metadata = extract_met_metadata(
+        {
+            "primaryImage": image_url,
+            "primaryImageSmall": image_url,
+            "objectName": "  Painting ",
+            "medium": " Drawing ",
+        },
+        1,
+    )
+    sqlite.update_image_metadata(
+        1, **{key: value for key, value in metadata.items() if key != "image_url"}
+    )
+
+    with closing(sqlite3.connect(database_path)) as connection:
+        row = connection.execute(
+            """
+            SELECT object_name, object_type_normalized, medium, medium_normalized
+            FROM images
+            """
+        ).fetchone()
+
+    assert row == ("Painting", "painting", "Drawing", "drawing")
+
+
 def test_init_db_backfills_source_category_from_existing_institution(
     tmp_path, monkeypatch
 ):
