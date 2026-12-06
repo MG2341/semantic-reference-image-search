@@ -68,7 +68,7 @@ def _open_page(page: Page, results: list[dict], failed_images: set[str] | None =
         if url.netloc == "viewer.example.test" and url.path == "/":
             route.fulfill(content_type="text/html", body=PAGE_HTML.read_text(encoding="utf-8"))
         elif url.netloc == "viewer.example.test" and url.path in {
-            "/static/app.js", "/static/styles.css"
+            "/static/app.js", "/static/gallery.js", "/static/styles.css"
         }:
             asset = FRONTEND_DIR / url.path.removeprefix("/static/")
             content_type = "text/javascript" if asset.suffix == ".js" else "text/css"
@@ -156,12 +156,111 @@ def test_image_search_opens_additional_results_without_repeating_search(page: Pa
     expect(page.locator("#status")).to_have_text("50 visual references")
     page.get_by_role("button", name="View more").click()
     expect(page.locator("#status")).to_have_text("51 visual references")
-    expect(page.locator("#additional-results .card")).to_have_text("Painting 51")
+    expect(page.locator("#results-grid .card").last).to_have_text("Painting 51")
     page.get_by_role("button", name="View artwork: Painting 51").click()
     expect(page.get_by_role("dialog", name="Painting 51")).to_be_visible()
     expect(page.locator("#artwork-metadata dd").first).to_have_text("An artist")
     assert sum(method == "POST" and url.endswith("/search/image?k=100")
                for method, url in requests) == 1
+
+
+def test_keyboard_view_more_focuses_first_new_artwork(page: Page):
+    results = [_result(id=i, title=f"Painting {i}") for i in range(1, 53)]
+    requests = _open_page(page, results)
+    page.get_by_role("button", name="a stormy sea at night").click()
+    view_more = page.get_by_role("button", name="View more")
+    view_more.focus()
+    page.keyboard.press("Enter")
+
+    expect(page.get_by_role("button", name="View artwork: Painting 51")).to_be_focused()
+    expect(page.locator("#status")).to_have_text("52 visual references")
+    expect(view_more).to_be_hidden()
+    assert sum(method == "GET" and "/search?q=" in url for method, url in requests) == 1
+
+
+def test_missing_or_failed_thumbnails_show_placeholder_and_keep_viewer_access(page: Page):
+    broken = "https://images.example.test/broken-thumb.svg"
+    results = [
+        _result(id=1, title="Missing thumbnail", thumbnail_url=None),
+        _result(id=2, title="Failed thumbnail", thumbnail_url=broken),
+        _result(id=3, title="Working thumbnail"),
+    ]
+    requests = _open_page(page, results, {broken})
+    page.get_by_role("button", name="a stormy sea at night").click()
+
+    for title in ("Missing thumbnail", "Failed thumbnail"):
+        card = page.get_by_role("button", name=f"View artwork: {title}. Thumbnail unavailable")
+        expect(card.locator(".thumbnail-unavailable")).to_be_visible()
+        expect(card.locator("img")).to_be_hidden()
+        card.click()
+        expect(page.get_by_role("dialog", name=title)).to_be_visible()
+        page.get_by_role("button", name="Close", exact=True).click()
+
+    working = page.get_by_role("button", name="View artwork: Working thumbnail")
+    expect(working.locator("img")).to_be_visible()
+    expect(working.locator(".thumbnail-unavailable")).to_be_hidden()
+    assert not any(url.endswith("/null") for _, url in requests)
+
+
+def test_missing_thumbnail_in_additional_results_shows_placeholder(page: Page):
+    results = [_result(id=i, title=f"Painting {i}") for i in range(1, 51)]
+    results.append(_result(id=51, title="Missing thumbnail", thumbnail_url=None))
+    _open_page(page, results)
+    page.get_by_role("button", name="a stormy sea at night").click()
+    page.get_by_role("button", name="View more").click()
+
+    card = page.get_by_role("button", name="View artwork: Missing thumbnail. Thumbnail unavailable")
+    expect(card.locator(".thumbnail-unavailable")).to_be_visible()
+    card.click()
+    expect(page.get_by_role("dialog", name="Missing thumbnail")).to_be_visible()
+
+
+@pytest.mark.parametrize("viewport", [
+    {"width": 1280, "height": 720},
+    {"width": 375, "height": 667},
+])
+def test_gallery_stays_in_place_when_images_load_and_more_results_are_added(page: Page, viewport):
+    page.set_viewport_size(viewport)
+    _open_page(page, [_result(id=i, title=f"Painting {i}") for i in range(1, 53)])
+    page.get_by_role("button", name="a stormy sea at night").click()
+    expect(page.locator("#results-grid .card")).to_have_count(50)
+    button = page.locator("#results-grid .card-open").first.bounding_box()
+    assert button["width"] / button["height"] == pytest.approx(4 / 3, abs=0.01)
+    assert page.locator("#results-grid img").first.evaluate(
+        "(image) => getComputedStyle(image).objectFit"
+    ) == "contain"
+
+    positions = page.evaluate("""async () => {
+        const cards = [...document.querySelectorAll("#results-grid .card")];
+        const images = cards.map(card => card.querySelector("img"));
+        images.forEach(image => image.removeAttribute("src"));
+        const positions = () => cards.map(card => {
+            const rect = card.getBoundingClientRect();
+            return [rect.left + scrollX, rect.top + scrollY, rect.width, rect.height];
+        });
+        const before = positions();
+        await Promise.all(images.map((image, index) => new Promise((resolve, reject) => {
+            image.onload = resolve;
+            image.onerror = reject;
+            const width = index % 2 ? 200 : 400;
+            const height = index % 2 ? 400 : 200;
+            image.src = "data:image/svg+xml," + encodeURIComponent(
+                `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"/>`
+            );
+        })));
+        return {before, after: positions()};
+    }""")
+    assert positions["after"] == positions["before"]
+
+    page.get_by_role("button", name="View more").click()
+    expect(page.locator("#results-grid .card")).to_have_count(52)
+    after_more = page.evaluate("""() => [...document.querySelectorAll("#results-grid .card")]
+        .slice(0, 50).map(card => {
+            const rect = card.getBoundingClientRect();
+            return [rect.left + scrollX, rect.top + scrollY, rect.width, rect.height];
+        })""")
+    assert after_more == positions["before"]
+    expect(page.locator("#results-grid .card").last).to_have_text("Painting 52")
 
 
 def test_untitled_card_shows_its_name_and_details_in_viewer(page: Page):
