@@ -78,7 +78,10 @@ def _open_page(page: Page, results: list[dict], failed_images: set[str] | None =
         elif url.netloc == "viewer.example.test" and url.path in {"/search", "/search/image"}:
             route.fulfill(json=results)
         elif url.netloc == "images.example.test" and request.url not in failed_images:
-            route.fulfill(content_type="image/svg+xml", body=IMAGE)
+            image = IMAGE
+            if url.path.endswith("/portrait.svg"):
+                image = '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="400"/>'
+            route.fulfill(content_type="image/svg+xml", body=image)
         else:
             route.abort()
 
@@ -215,52 +218,41 @@ def test_missing_thumbnail_in_additional_results_shows_placeholder(page: Page):
     expect(page.get_by_role("dialog", name="Missing thumbnail")).to_be_visible()
 
 
-@pytest.mark.parametrize("viewport", [
-    {"width": 1280, "height": 720},
-    {"width": 375, "height": 667},
+@pytest.mark.parametrize(("viewport", "columns"), [
+    ({"width": 1280, "height": 720}, 4),
+    ({"width": 800, "height": 720}, 3),
+    ({"width": 500, "height": 720}, 2),
+    ({"width": 375, "height": 667}, 1),
 ])
-def test_gallery_stays_in_place_when_images_load_and_more_results_are_added(page: Page, viewport):
+def test_gallery_preserves_image_ratios_and_appends_results(page: Page, viewport, columns):
     page.set_viewport_size(viewport)
-    _open_page(page, [_result(id=i, title=f"Painting {i}") for i in range(1, 53)])
+    items = [
+        _result(
+            id=i, title=f"Painting {i}",
+            thumbnail_url=(
+                "https://images.example.test/portrait.svg"
+                if i % 2 == 0 else "https://images.example.test/thumb.svg"
+            ),
+        )
+        for i in range(1, 53)
+    ]
+    requests = _open_page(page, items)
     page.get_by_role("button", name="a stormy sea at night").click()
     expect(page.locator("#results-grid .card")).to_have_count(50)
-    button = page.locator("#results-grid .card-open").first.bounding_box()
-    assert button["width"] / button["height"] == pytest.approx(4 / 3, abs=0.01)
-    assert page.locator("#results-grid img").first.evaluate(
-        "(image) => getComputedStyle(image).objectFit"
-    ) == "contain"
-
-    positions = page.evaluate("""async () => {
-        const cards = [...document.querySelectorAll("#results-grid .card")];
-        const images = cards.map(card => card.querySelector("img"));
-        images.forEach(image => image.removeAttribute("src"));
-        const positions = () => cards.map(card => {
-            const rect = card.getBoundingClientRect();
-            return [rect.left + scrollX, rect.top + scrollY, rect.width, rect.height];
-        });
-        const before = positions();
-        await Promise.all(images.map((image, index) => new Promise((resolve, reject) => {
-            image.onload = resolve;
-            image.onerror = reject;
-            const width = index % 2 ? 200 : 400;
-            const height = index % 2 ? 400 : 200;
-            image.src = "data:image/svg+xml," + encodeURIComponent(
-                `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"/>`
-            );
-        })));
-        return {before, after: positions()};
-    }""")
-    assert positions["after"] == positions["before"]
-
     page.get_by_role("button", name="View more").click()
     expect(page.locator("#results-grid .card")).to_have_count(52)
-    after_more = page.evaluate("""() => [...document.querySelectorAll("#results-grid .card")]
-        .slice(0, 50).map(card => {
-            const rect = card.getBoundingClientRect();
-            return [rect.left + scrollX, rect.top + scrollY, rect.width, rect.height];
-        })""")
-    assert after_more == positions["before"]
     expect(page.locator("#results-grid .card").last).to_have_text("Painting 52")
+    assert page.locator("#results-grid").evaluate(
+        "(grid) => getComputedStyle(grid).columnCount"
+    ) == str(columns)
+    for index, ratio in [(0, 3 / 2), (1, 1 / 2), (51, 1 / 2)]:
+        image = page.locator("#results-grid .card img").nth(index)
+        image.evaluate("(image) => { image.loading = 'eager'; }")
+        expect(image).to_have_js_property("complete", True)
+        assert image.evaluate("(image) => image.naturalWidth") > 0
+        box = image.bounding_box()
+        assert box["width"] / box["height"] == pytest.approx(ratio, abs=0.01)
+    assert sum(method == "GET" and "/search?q=" in url for method, url in requests) == 1
 
 
 def test_untitled_card_shows_its_name_and_details_in_viewer(page: Page):

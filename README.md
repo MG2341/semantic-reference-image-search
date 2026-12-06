@@ -340,6 +340,9 @@ pixels before embedding and must be valid image files.
 For either search type, the page displays the first 50 results and offers a
 View more button to show up to 50 additional results when available. It
 requests up to 100 results once; clicking the button does not repeat the search.
+Thumbnails keep their natural proportions in responsive columns. The browser
+may rebalance the columns as images load or more results are added, moving
+existing cards.
 
 When the search field receives focus, the page sends one `POST /api/warmup-text`
 request per page view, allowing the text encoder to load while the user types.
