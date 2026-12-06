@@ -65,6 +65,7 @@ def _open_page(
     random_requests: list | None = None,
     delayed_random: list | None = None,
     random_error: bool = False,
+    delayed_thumbnails: list | None = None,
 ):
     requests = []
     failed_images = failed_images or set()
@@ -100,10 +101,13 @@ def _open_page(
         elif url.netloc == "viewer.example.test" and url.path in {"/search", "/search/image"}:
             route.fulfill(json=results)
         elif url.netloc == "images.example.test" and request.url not in failed_images:
-            image = IMAGE
-            if url.path.endswith("/portrait.svg"):
-                image = '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="400"/>'
-            route.fulfill(content_type="image/svg+xml", body=image)
+            if delayed_thumbnails is not None and url.path.endswith("/delayed.svg"):
+                delayed_thumbnails.append(route)
+            else:
+                image = IMAGE
+                if url.path.endswith("/portrait.svg"):
+                    image = '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="400"/>'
+                route.fulfill(content_type="image/svg+xml", body=image)
         else:
             route.abort()
 
@@ -316,7 +320,7 @@ def test_gallery_preserves_image_ratios_and_appends_results(page: Page, viewport
     expect(page.locator("#results-grid .card")).to_have_count(52)
     expect(page.locator("#results-grid .card").last).to_have_text("Painting 52")
     assert page.locator("#results-grid").evaluate(
-        "(grid) => getComputedStyle(grid).columnCount"
+        "(grid) => getComputedStyle(grid).getPropertyValue('--gallery-columns').trim()"
     ) == str(columns)
     for index, ratio in [(0, 3 / 2), (1, 1 / 2), (51, 1 / 2)]:
         image = page.locator("#results-grid .card img").nth(index)
@@ -326,6 +330,192 @@ def test_gallery_preserves_image_ratios_and_appends_results(page: Page, viewport
         box = image.bounding_box()
         assert box["width"] / box["height"] == pytest.approx(ratio, abs=0.01)
     assert sum(method == "GET" and "/search?q=" in url for method, url in requests) == 1
+
+
+@pytest.mark.parametrize("viewport", [
+    {"width": 1280, "height": 720},
+    {"width": 500, "height": 720},
+    {"width": 375, "height": 667},
+])
+def test_gallery_keeps_existing_cards_stable_when_images_load_and_more_are_added(
+    page: Page, viewport
+):
+    page.set_viewport_size(viewport)
+    items = [
+        _result(
+            id=i, title=f"Painting {i}",
+            thumbnail_url=(
+                "https://images.example.test/portrait.svg"
+                if i % 2 == 0 else "https://images.example.test/thumb.svg"
+            ),
+            thumbnail_width=200 if i % 2 == 0 else 300,
+            thumbnail_height=400 if i % 2 == 0 else 200,
+        )
+        for i in range(1, 81)
+    ]
+    _open_page(page, items)
+    page.get_by_role("button", name="a stormy sea at night").click()
+    expect(page.locator("#results-grid .card")).to_have_count(50)
+    positions = page.evaluate("""async () => {
+        const cards = [...document.querySelectorAll("#results-grid .card")];
+        const positions = () => cards.map(card => {
+            const rect = card.getBoundingClientRect();
+            return [rect.left + scrollX, rect.top + scrollY, rect.width, rect.height];
+        });
+        const before = positions();
+        await Promise.all(cards.map((card, index) => new Promise((resolve, reject) => {
+            const image = card.querySelector("img");
+            image.loading = "eager";
+            image.onload = resolve;
+            image.onerror = reject;
+            const width = index % 2 ? 200 : 300;
+            const height = index % 2 ? 400 : 200;
+            image.src = "data:image/svg+xml," + encodeURIComponent(
+                `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"/>`
+            );
+        })));
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        return {before, after: positions()};
+    }""")
+    for before, after in zip(positions["before"], positions["after"]):
+        assert after == pytest.approx(before, abs=0.1)
+
+    page.get_by_role("button", name="View more").click()
+    expect(page.locator("#results-grid .card")).to_have_count(80)
+    after_more = page.evaluate("""() => [...document.querySelectorAll("#results-grid .card")]
+        .slice(0, 50).map(card => {
+            const rect = card.getBoundingClientRect();
+            return [rect.left + scrollX, rect.top + scrollY, rect.width, rect.height];
+        })""")
+    for before, after in zip(positions["before"], after_more):
+        assert after == pytest.approx(before, abs=0.1)
+
+
+def test_gallery_waits_for_unknown_thumbnail_size_before_displaying(page: Page):
+    delayed = []
+    _open_page(
+        page,
+        [_result(thumbnail_url="https://images.example.test/delayed.svg")],
+        delayed_thumbnails=delayed,
+    )
+    with page.expect_request("**/delayed.svg"):
+        page.get_by_role("button", name="a stormy sea at night").click()
+    expect(page.locator("#status")).to_have_text("Loading thumbnails...")
+    expect(page.locator("#results-grid .card")).to_have_count(0)
+    assert len(delayed) == 1
+    delayed[0].fulfill(
+        content_type="image/svg+xml",
+        body='<svg xmlns="http://www.w3.org/2000/svg" width="200" height="400"/>',
+    )
+    expect(page.locator("#results-grid .card")).to_have_count(1)
+    image = page.locator("#results-grid img").bounding_box()
+    assert image["width"] / image["height"] == pytest.approx(1 / 2, abs=0.01)
+
+
+def test_failed_known_thumbnail_does_not_move_other_cards(page: Page):
+    delayed = []
+    items = [
+        _result(
+            id=i, title=f"Painting {i}",
+            thumbnail_url=(
+                "https://images.example.test/delayed.svg"
+                if i == 1 else "https://images.example.test/thumb.svg"
+            ),
+            thumbnail_width=300, thumbnail_height=200,
+        )
+        for i in range(1, 13)
+    ]
+    _open_page(page, items, delayed_thumbnails=delayed)
+    with page.expect_request("**/delayed.svg"):
+        page.get_by_role("button", name="a stormy sea at night").click()
+    expect(page.locator("#results-grid .card")).to_have_count(12)
+    before = page.locator("#results-grid .card").evaluate_all(
+        "(cards) => cards.map(c => { const r = c.getBoundingClientRect(); "
+        "return [r.left + scrollX, r.top + scrollY, r.width, r.height]; })"
+    )
+    delayed[0].abort()
+    expect(page.get_by_role(
+        "button", name="View artwork: Painting 1. Thumbnail unavailable"
+    )).to_be_visible()
+    page.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
+    after = page.locator("#results-grid .card").evaluate_all(
+        "(cards) => cards.map(c => { const r = c.getBoundingClientRect(); "
+        "return [r.left + scrollX, r.top + scrollY, r.width, r.height]; })"
+    )
+    for previous, current in zip(before, after):
+        assert current == pytest.approx(previous, abs=0.1)
+
+
+@pytest.mark.parametrize("event", ["loaded", "failed"])
+def test_slow_unknown_thumbnail_recovers_without_moving(page: Page, event):
+    page.clock.install()
+    delayed = []
+    _open_page(
+        page,
+        [_result(thumbnail_url="https://images.example.test/delayed.svg")],
+        delayed_thumbnails=delayed,
+    )
+    with page.expect_request("**/delayed.svg"):
+        page.get_by_role("button", name="a stormy sea at night").click()
+    expect(page.locator("#status")).to_have_text("Loading thumbnails...")
+    page.clock.fast_forward(15000)
+    card = page.get_by_role("button", name="View artwork: A painting. Loading thumbnail...")
+    expect(card.locator(".thumbnail-unavailable")).to_be_visible()
+    before = card.bounding_box()
+    if event == "loaded":
+        delayed[0].fulfill(
+            content_type="image/svg+xml",
+            body='<svg xmlns="http://www.w3.org/2000/svg" width="200" height="400"/>',
+        )
+        card = page.get_by_role("button", name="View artwork: A painting", exact=True)
+        expect(card.locator("img")).to_be_visible()
+    else:
+        delayed[0].abort()
+        card = page.get_by_role("button", name="View artwork: A painting. Thumbnail unavailable")
+        expect(card.locator(".thumbnail-unavailable")).to_be_visible()
+    assert card.bounding_box() == pytest.approx(before, abs=0.1)
+    card.click()
+    expect(page.get_by_role("dialog", name="A painting")).to_be_visible()
+
+
+def test_search_cancels_pending_unknown_random_thumbnails(page: Page):
+    delayed = []
+    with page.expect_request("**/delayed.svg"):
+        _open_page(
+            page,
+            [_result()],
+            random_results=[
+                _result(id=99, title="Stale random",
+                        thumbnail_url="https://images.example.test/delayed.svg")
+            ],
+            delayed_thumbnails=delayed,
+        )
+    expect(page.locator("#status")).to_have_text("Loading thumbnails...")
+    _search(page)
+    expect(page.locator("#results-grid .card")).to_have_count(1)
+    expect(page.locator("#results-grid .card")).to_have_text("A painting")
+    delayed[0].abort()
+
+
+def test_gallery_relayouts_without_overlap_after_resizing(page: Page):
+    page.set_viewport_size({"width": 1280, "height": 720})
+    _open_page(page, [_result(id=i, title=f"Painting {i}") for i in range(1, 9)])
+    page.get_by_role("button", name="a stormy sea at night").click()
+    expect(page.locator(".card")).to_have_count(8)
+    page.set_viewport_size({"width": 500, "height": 720})
+    page.wait_for_function("""() => {
+        const grid = document.querySelector('#results-grid');
+        const card = grid.querySelector('.card');
+        const gap = parseFloat(getComputedStyle(grid).columnGap);
+        return Math.abs(card.getBoundingClientRect().width - (grid.clientWidth - gap) / 2) < 1;
+    }""")
+    assert not page.evaluate("""() => {
+        const rects = [...document.querySelectorAll(".card")].map(c => c.getBoundingClientRect());
+        return rects.some((a, i) => rects.slice(i + 1).some(b =>
+            a.left < b.right - 0.1 && a.right > b.left + 0.1 &&
+            a.top < b.bottom - 0.1 && a.bottom > b.top + 0.1
+        ));
+    }""")
 
 
 def test_untitled_card_shows_its_name_and_details_in_viewer(page: Page):

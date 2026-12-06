@@ -18,6 +18,8 @@ const UI_TEXT = Object.freeze({
   randomFailed: "Could not load random images. Please try again.",
   randomExhausted: "You have seen all available random images during this visit.",
   randomEmpty: "No images are available for the random gallery.",
+  loadingThumbnails: "Loading thumbnails...",
+  galleryFailed: "Could not display the gallery. Please try again.",
   preparingTextSearch: "Preparing text search...",
   textWarmupFailed: "Text search could not be prepared; it will load when you search.",
   preparingImageSearch: "Preparing image search...",
@@ -275,10 +277,7 @@ function showArtwork(item) {
   artworkDialog.showModal();
 }
 
-function showResults(items, isRandom = false) {
-  randomResults = isRandom;
-  remainingResults = items.slice(PAGE_SIZE);
-  viewMore.hidden = remainingResults.length === 0;
+async function showResults(items, isRandom, generation) {
   if (items.length === 0) {
     status.textContent = isRandom
       ? (seenRandomIds.size ? UI_TEXT.randomExhausted : UI_TEXT.randomEmpty)
@@ -286,7 +285,12 @@ function showResults(items, isRandom = false) {
     return;
   }
   const firstPage = items.slice(0, PAGE_SIZE);
-  gallery.appendPage(firstPage);
+  status.textContent = UI_TEXT.loadingThumbnails;
+  await gallery.appendPage(firstPage);
+  if (generation !== searchGeneration) return;
+  randomResults = isRandom;
+  remainingResults = items.slice(PAGE_SIZE);
+  viewMore.hidden = remainingResults.length === 0;
   if (isRandom) firstPage.forEach((item) => seenRandomIds.add(item.id));
   status.textContent = UI_TEXT.resultsCount(gallery.count);
 }
@@ -296,6 +300,7 @@ function beginSearch() {
   remainingResults = [];
   randomResults = false;
   viewMore.hidden = true;
+  viewMore.disabled = false;
   gallery.clear();
   return searchGeneration;
 }
@@ -311,7 +316,7 @@ async function loadRandomGallery() {
     });
     if (!response.ok) throw new Error("Random gallery request failed");
     const items = await response.json();
-    if (generation === searchGeneration) showResults(items, true);
+    if (generation === searchGeneration) await showResults(items, true, generation);
   } catch (error) {
     if (generation === searchGeneration) {
       console.error("Random gallery failed:", error);
@@ -331,7 +336,7 @@ async function runSearch(query) {
     const response = await fetch(`/search?q=${encodeURIComponent(trimmedQuery)}&k=${PAGE_SIZE * 2}`);
     if (!response.ok) throw new Error("Search request failed");
     const items = await response.json();
-    if (generation === searchGeneration) showResults(items);
+    if (generation === searchGeneration) await showResults(items, false, generation);
     textSearchSucceeded = true;
     textWarmup.textContent = "";
   } catch (error) {
@@ -351,19 +356,33 @@ async function runImageSearch(file) {
     });
     if (!response.ok) throw new Error("Image search request failed");
     const items = await response.json();
-    if (generation === searchGeneration) showResults(items);
+    if (generation === searchGeneration) await showResults(items, false, generation);
   } catch (error) {
     if (generation === searchGeneration) status.textContent = UI_TEXT.imageSearchFailed;
   }
 }
 
-viewMore.addEventListener("click", (event) => {
-  const firstNewCard = gallery.appendPage(remainingResults);
-  if (randomResults) remainingResults.forEach((item) => seenRandomIds.add(item.id));
-  remainingResults = [];
-  viewMore.hidden = true;
-  status.textContent = UI_TEXT.resultsCount(gallery.count);
-  if (event.detail === 0 && firstNewCard) firstNewCard.focus();
+viewMore.addEventListener("click", async (event) => {
+  const generation = searchGeneration;
+  const page = remainingResults;
+  viewMore.disabled = true;
+  status.textContent = UI_TEXT.loadingThumbnails;
+  try {
+    const firstNewCard = await gallery.appendPage(page);
+    if (generation !== searchGeneration) return;
+    if (randomResults) page.forEach((item) => seenRandomIds.add(item.id));
+    remainingResults = [];
+    viewMore.hidden = true;
+    status.textContent = UI_TEXT.resultsCount(gallery.count);
+    if (event.detail === 0 && firstNewCard) firstNewCard.focus();
+  } catch (error) {
+    if (generation === searchGeneration) {
+      console.error("Gallery append failed:", error);
+      status.textContent = UI_TEXT.galleryFailed;
+    }
+  } finally {
+    if (generation === searchGeneration) viewMore.disabled = false;
+  }
 });
 
 randomGalleryButton.addEventListener("click", loadRandomGallery);
