@@ -15,9 +15,10 @@ GitHub Actions workflow described in [Deploy from GitHub](#deploy-from-github).
 
 The manual workflow checks out the selected commit on `main`, downloads a
 versioned model and snapshot bundle from Cloud Storage, builds an image,
-tests text and image searches inside that image, and deploys it to the existing
-Cloud Run service. It does not rebuild or update the full database. Running it
-changes the live website and may incur GitHub Actions and Google Cloud charges.
+tests text and image searches, filters, and suggestions inside that image, and
+deploys it to the existing Cloud Run service. It does not rebuild or update
+the full database. Running it changes the live website and may incur GitHub
+Actions and Google Cloud charges.
 
 The workflow must first be merged into GitHub's default branch before it can
 be run manually. Only `main` can deploy; a push alone does not deploy.
@@ -30,11 +31,11 @@ write to the image repository, deploy the existing Cloud Run service, and
 act as its runtime service account. Do not create or commit service account
 keys. A different project requires equivalent identity and permissions.
 
-The initial uploaded version is `20261201-74351-ca693a8`. It contains a
-snapshot of 74,351 image records generated from the local database on
-December 1, 2026. Deploying it will change the live dataset. Use this version
-in the manual workflow to deploy that snapshot; uploading it again is not
-necessary.
+The initial uploaded version, `20261201-74351-ca693a8`, predates the artwork
+filters and is incompatible with the current application. Do not deploy it.
+The filter-compatible version is `20261206-artwork-filter-fix-a7541c7`. It was
+generated from the local database and contains 74,351 image records.
+Deploying a snapshot changes the live dataset to the one it contains.
 
 Publish a matching ONNX model and search snapshot to a **new**, unique version
 in the existing bucket. First generate them using the commands below if needed;
@@ -62,7 +63,7 @@ The generation precondition prevents these commands from overwriting an
 existing object. Do not reuse or manually modify a published version: publish
 a new version for every update. An interrupted upload may leave an incomplete
 version; use a new version when retrying. The workflow checks both manifests,
-the model checksums, and both search paths before deployment.
+the model checksums, both search paths, and filter queries before deployment.
 
 On GitHub, open **Actions > Deploy Cloud Run > Run workflow**, select `main`,
 and enter the version used above. Check the run's logs for success. Google

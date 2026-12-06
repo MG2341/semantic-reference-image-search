@@ -81,6 +81,7 @@ jobs:
           import json
           from pathlib import Path
           from PIL import Image
+          from backend.api.routes import _search_matches, get_filter_suggestions
           from backend.bootstrap import load_encoder
           from backend.search.search_snapshot import _sha256, check_model_matches_snapshot, load_snapshot
           from backend.search.index import search_index
@@ -98,7 +99,12 @@ jobs:
           image = encoder.get_image_embedding(encoder.model, encoder.processor, Image.new("RGB", (224, 224)))[0]
           if not search_index(text.tolist(), 1, index) or not search_index(image.tolist(), 1, index):
               raise RuntimeError("Deployment snapshot returned no search results")
-          print("Text and image searches passed.")
+          filters = ("museum", 1900, 2000, "deployment check", "deployment check")
+          _search_matches(text.tolist(), 1, index, *filters)
+          _search_matches(image.tolist(), 1, index, *filters)
+          get_filter_suggestions("medium", "de")
+          get_filter_suggestions("object_type", "de")
+          print("Text and image searches, filters, and suggestions passed.")
           PY
 
       - name: Refresh Google Cloud credentials
