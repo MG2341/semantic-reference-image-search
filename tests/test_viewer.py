@@ -57,7 +57,15 @@ def _result(**overrides):
     }
 
 
-def _open_page(page: Page, results: list[dict], failed_images: set[str] | None = None):
+def _open_page(
+    page: Page,
+    results: list[dict],
+    failed_images: set[str] | None = None,
+    random_results: list[dict] | None = None,
+    random_requests: list | None = None,
+    delayed_random: list | None = None,
+    random_error: bool = False,
+):
     requests = []
     failed_images = failed_images or set()
 
@@ -75,6 +83,20 @@ def _open_page(page: Page, results: list[dict], failed_images: set[str] | None =
             route.fulfill(content_type=content_type, body=asset.read_text(encoding="utf-8"))
         elif url.netloc == "viewer.example.test" and url.path.startswith("/api/warmup-"):
             route.fulfill(status=204)
+        elif url.netloc == "viewer.example.test" and url.path == "/gallery/random":
+            body = request.post_data_json
+            if random_requests is not None:
+                random_requests.append(body)
+            if delayed_random is not None and not delayed_random:
+                delayed_random.append(route)
+            elif random_error:
+                route.fulfill(status=500)
+            else:
+                excluded = set(body["exclude_ids"])
+                route.fulfill(json=[
+                    result for result in (random_results or [])
+                    if result["id"] not in excluded
+                ][:100])
         elif url.netloc == "viewer.example.test" and url.path in {"/search", "/search/image"}:
             route.fulfill(json=results)
         elif url.netloc == "images.example.test" and request.url not in failed_images:
@@ -93,6 +115,57 @@ def _open_page(page: Page, results: list[dict], failed_images: set[str] | None =
 def _search(page: Page):
     page.get_by_role("button", name="a stormy sea at night").click()
     expect(page.get_by_role("button", name="View artwork: A painting")).to_be_visible()
+
+
+def test_random_gallery_loads_and_excludes_images_shown_during_visit(page: Page):
+    results = [_result(id=i, title=f"Random {i}") for i in range(1, 155)]
+    for result in results:
+        del result["score"]
+    random_requests = []
+    _open_page(page, [_result()], random_results=results, random_requests=random_requests)
+    expect(page.locator("#results-grid .card")).to_have_count(50)
+    expect(page.locator("#results-grid .card").first).to_have_text("Random 1")
+    page.get_by_role("button", name="View artwork: Random 1", exact=True).click()
+    expect(page.get_by_role("dialog", name="Random 1")).to_be_visible()
+    page.get_by_role("button", name="Close", exact=True).click()
+    page.get_by_role("button", name="View more").click()
+    expect(page.locator("#results-grid .card")).to_have_count(100)
+
+    page.get_by_role("button", name="Random gallery").click()
+    expect(page.locator("#results-grid .card").first).to_have_text("Random 101")
+    expect(page.locator("#results-grid .card")).to_have_count(50)
+    assert set(random_requests[1]["exclude_ids"]) == set(range(1, 101))
+
+    _search(page)
+    page.get_by_role("button", name="Random gallery").click()
+    expect(page.locator("#results-grid .card").first).to_have_text("Random 151")
+    expect(page.locator("#results-grid .card")).to_have_count(4)
+    assert set(random_requests[2]["exclude_ids"]) == set(range(1, 151))
+
+    page.get_by_role("button", name="Random gallery").click()
+    expect(page.locator("#status")).to_have_text(
+        "You have seen all available random images during this visit."
+    )
+    expect(page.locator("#results-grid .card")).to_have_count(0)
+
+
+def test_random_gallery_failure_is_reported(page: Page):
+    _open_page(page, [], random_error=True)
+    expect(page.locator("#status")).to_have_text(
+        "Could not load random images. Please try again."
+    )
+
+
+def test_delayed_initial_random_gallery_does_not_replace_search(page: Page):
+    delayed = []
+    _open_page(page, [_result()], delayed_random=delayed)
+    page.wait_for_function("() => document.querySelector('#status').textContent === 'Finding random images...'")
+    _search(page)
+    assert len(delayed) == 1
+    with page.expect_response("**/gallery/random?*"):
+        delayed[0].fulfill(json=[_result(id=99, title="Stale random")])
+    page.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
+    expect(page.locator("#results-grid .card")).to_have_text("A painting")
 
 
 def test_text_search_opens_image_details_and_restores_focus(page: Page):

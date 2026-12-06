@@ -149,6 +149,10 @@
       padding: .45rem .8rem;
     }
 
+    #random-gallery {
+      margin-top: 1rem;
+    }
+
     .status {
       color: #d7c6b3;
       min-height: 1.5rem;

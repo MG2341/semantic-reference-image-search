@@ -340,6 +340,10 @@ pixels before embedding and must be valid image files.
 For either search type, the page displays the first 50 results and offers a
 View more button to show up to 50 additional results when available. It
 requests up to 100 results once; clicking the button does not repeat the search.
+On opening the page, a random gallery is displayed. The Random gallery button
+loads another selection, excluding random images already displayed during the
+current page visit. After all available images have been shown, a message is
+displayed; reloading the page starts a new visit.
 Thumbnails keep their natural proportions in responsive columns. The browser
 may rebalance the columns as images load or more results are added, moving
 existing cards.

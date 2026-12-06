@@ -11,8 +11,13 @@ const UI_TEXT = Object.freeze({
   examplesPrompt: "Try:",
   stormySeaExample: "a stormy sea at night",
   blueDressExample: "portrait in a blue dress",
-  resultsLabel: "Search results",
+  resultsLabel: "Visual references",
   viewMore: "View more",
+  randomGallery: "Random gallery",
+  loadingRandom: "Finding random images...",
+  randomFailed: "Could not load random images. Please try again.",
+  randomExhausted: "You have seen all available random images during this visit.",
+  randomEmpty: "No images are available for the random gallery.",
   preparingTextSearch: "Preparing text search...",
   textWarmupFailed: "Text search could not be prepared; it will load when you search.",
   preparingImageSearch: "Preparing image search...",
@@ -76,6 +81,7 @@ const status = document.querySelector("#status");
 const results = document.querySelector("#results");
 const resultsGrid = document.querySelector("#results-grid");
 const viewMore = document.querySelector("#view-more");
+const randomGalleryButton = document.querySelector("#random-gallery");
 const artworkDialog = document.querySelector("#artwork-dialog");
 const artworkImage = document.querySelector("#artwork-image");
 const artworkImageViewport = document.querySelector("#artwork-image-viewport");
@@ -115,6 +121,8 @@ let textWarmupStarted = false;
 let textSearchSucceeded = false;
 let imageWarmupStarted = false;
 let remainingResults = [];
+let randomResults = false;
+const seenRandomIds = new Set();
 let searchGeneration = 0;
 let artworkGeneration = 0;
 let artworkZoom = 100;
@@ -267,23 +275,49 @@ function showArtwork(item) {
   artworkDialog.showModal();
 }
 
-function showResults(items) {
+function showResults(items, isRandom = false) {
+  randomResults = isRandom;
   remainingResults = items.slice(PAGE_SIZE);
   viewMore.hidden = remainingResults.length === 0;
   if (items.length === 0) {
-    status.textContent = UI_TEXT.noResults;
+    status.textContent = isRandom
+      ? (seenRandomIds.size ? UI_TEXT.randomExhausted : UI_TEXT.randomEmpty)
+      : UI_TEXT.noResults;
     return;
   }
-  gallery.appendPage(items.slice(0, PAGE_SIZE));
+  const firstPage = items.slice(0, PAGE_SIZE);
+  gallery.appendPage(firstPage);
+  if (isRandom) firstPage.forEach((item) => seenRandomIds.add(item.id));
   status.textContent = UI_TEXT.resultsCount(gallery.count);
 }
 
 function beginSearch() {
   searchGeneration += 1;
   remainingResults = [];
+  randomResults = false;
   viewMore.hidden = true;
   gallery.clear();
   return searchGeneration;
+}
+
+async function loadRandomGallery() {
+  const generation = beginSearch();
+  status.textContent = UI_TEXT.loadingRandom;
+  try {
+    const response = await fetch(`/gallery/random?k=${PAGE_SIZE * 2}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ exclude_ids: [...seenRandomIds] }),
+    });
+    if (!response.ok) throw new Error("Random gallery request failed");
+    const items = await response.json();
+    if (generation === searchGeneration) showResults(items, true);
+  } catch (error) {
+    if (generation === searchGeneration) {
+      console.error("Random gallery failed:", error);
+      status.textContent = UI_TEXT.randomFailed;
+    }
+  }
 }
 
 async function runSearch(query) {
@@ -325,12 +359,14 @@ async function runImageSearch(file) {
 
 viewMore.addEventListener("click", (event) => {
   const firstNewCard = gallery.appendPage(remainingResults);
+  if (randomResults) remainingResults.forEach((item) => seenRandomIds.add(item.id));
   remainingResults = [];
   viewMore.hidden = true;
   status.textContent = UI_TEXT.resultsCount(gallery.count);
   if (event.detail === 0 && firstNewCard) firstNewCard.focus();
 });
 
+randomGalleryButton.addEventListener("click", loadRandomGallery);
 zoomOut.addEventListener("click", () => {
   artworkZoom = Math.max(MIN_ZOOM, artworkZoom - ZOOM_STEP);
   updateArtworkZoom();
@@ -405,3 +441,4 @@ document.querySelectorAll(".example").forEach((button) => {
   button.dataset.query = UI_TEXT[button.dataset.text];
   button.addEventListener("click", () => runSearch(button.dataset.query));
 });
+loadRandomGallery();

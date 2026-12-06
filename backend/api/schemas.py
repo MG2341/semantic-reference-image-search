@@ -1,7 +1,9 @@
-from pydantic import BaseModel
+from typing import Annotated
+
+from pydantic import BaseModel, Field
 
 
-class SearchResponse(BaseModel):
+class ArtworkResponse(BaseModel):
     id: int
     title: str | None
     artist: str | None
@@ -25,4 +27,11 @@ class SearchResponse(BaseModel):
     country: str | None
     accession_number: str | None
     is_public_domain: bool | None
+
+
+class SearchResponse(ArtworkResponse):
     score: float
+
+
+class RandomGalleryRequest(BaseModel):
+    exclude_ids: list[Annotated[int, Field(gt=0)]]

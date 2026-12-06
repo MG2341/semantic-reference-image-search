@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import random
 import secrets
 import sqlite3
 from collections.abc import Sequence
@@ -19,6 +20,33 @@ def get_connection() -> sqlite3.Connection:
     connection = sqlite3.connect(DB_PATH)
     connection.row_factory = sqlite3.Row
     return connection
+
+
+def random_image_rows(k: int, exclude_ids: set[int]) -> list[sqlite3.Row]:
+    with closing(get_connection()) as connection:
+        available = [
+            row["id"] for row in connection.execute("SELECT id FROM images")
+            if row["id"] not in exclude_ids
+        ]
+        ids = random.sample(available, min(k, len(available)))
+        if not ids:
+            return []
+        placeholders = ",".join("?" for _ in ids)
+        rows = connection.execute(
+            f"""
+            SELECT id, title, artist, date, image_url,
+                   COALESCE(NULLIF(thumbnail_url, ''), image_url) AS thumbnail_url,
+                   source_page_url AS met_page_url, credit_line,
+                   source_institution AS museum, object_name, medium, dimensions,
+                   height, width, department, classification, culture, period,
+                   dynasty, reign, country, accession_number, is_public_domain
+            FROM images
+            WHERE id IN ({placeholders})
+            """,
+            ids,
+        ).fetchall()
+    rows_by_id = {row["id"]: row for row in rows}
+    return [rows_by_id[image_id] for image_id in ids]
 
 
 def init_db() -> None:
