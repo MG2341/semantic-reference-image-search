@@ -69,11 +69,24 @@ def search_candidate_ids(
     source_category: SourceCategory | None = None,
     date_from: int | None = None,
     date_to: int | None = None,
+    medium: str | None = None,
+    object_type: str | None = None,
 ) -> set[int] | None:
-    if source_category is None and date_from is None and date_to is None:
-        return None
     if date_from is not None and date_to is not None and date_from > date_to:
         raise ValueError("date_from must not be later than date_to")
+    if medium is not None:
+        medium = normalize_filter_value(medium)
+        if medium is None:
+            raise ValueError("medium must not be empty")
+    if object_type is not None:
+        object_type = normalize_filter_value(object_type)
+        if object_type is None:
+            raise ValueError("object_type must not be empty")
+    if all(
+        value is None
+        for value in (source_category, date_from, date_to, medium, object_type)
+    ):
+        return None
 
     conditions = []
     parameters: list[str | int] = []
@@ -90,6 +103,12 @@ def search_candidate_ids(
         if date_to is not None:
             conditions.append("date_start_year <= ?")
             parameters.append(date_to)
+    if medium is not None:
+        conditions.append("medium_normalized = ?")
+        parameters.append(medium)
+    if object_type is not None:
+        conditions.append("object_type_normalized = ?")
+        parameters.append(object_type)
 
     with closing(get_connection()) as connection:
         rows = connection.execute(

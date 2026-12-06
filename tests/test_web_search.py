@@ -30,18 +30,34 @@ def test_search_endpoints_filter_by_source_and_overlapping_dates(
     search_database, monkeypatch
 ):
     images = [
-        ("museum-range", [0.8, 0.6], "museum", "1920–1930"),
-        ("museum-old", [1.0, 0.0], "museum", "1890"),
-        ("reference-range", [0.99, 0.01], "reference_website", "1910"),
-        ("museum-unknown-date", [0.95, 0.05], "museum", "n.d."),
+        (
+            "museum-range",
+            [0.8, 0.6],
+            "museum",
+            "1920–1930",
+            "Painting",
+            "Drawing on paper",
+        ),
+        ("museum-old", [1.0, 0.0], "museum", "1890", "Painting", "Oil on canvas"),
+        (
+            "reference-range",
+            [0.99, 0.01],
+            "reference_website",
+            "1910",
+            "Painting",
+            "DRAWING ON PAPER",
+        ),
+        ("museum-unknown-date", [0.95, 0.05], "museum", "n.d.", "Sculpture", None),
     ]
-    for title, vector, category, date in images:
+    for title, vector, category, date, object_type, medium in images:
         sqlite.insert_embedding(
             f"https://example.com/{title}",
             title,
             vector,
             date=date,
             source_category=category,
+            object_name=object_type,
+            medium=medium,
         )
 
     encoder = Encoder(
@@ -61,6 +77,8 @@ def test_search_endpoints_filter_by_source_and_overlapping_dates(
         "source_category": "museum",
         "date_from": 1900,
         "date_to": 1925,
+        "medium": "  DRAWING   ON PAPER ",
+        "object_type": "painting",
     }
 
     with TestClient(web.app) as client:
@@ -78,6 +96,10 @@ def test_search_endpoints_filter_by_source_and_overlapping_dates(
             "/search",
             params={"q": "painting", "date_from": 1925, "date_to": 1900},
         )
+        invalid_medium_response = client.get(
+            "/search",
+            params={"q": "painting", "medium": "   "},
+        )
 
     assert text_response.status_code == 200
     assert [item["title"] for item in text_response.json()] == ["museum-range"]
@@ -86,6 +108,7 @@ def test_search_endpoints_filter_by_source_and_overlapping_dates(
     assert empty_response.status_code == 200
     assert empty_response.json() == []
     assert invalid_range_response.status_code == 422
+    assert invalid_medium_response.status_code == 422
 
 
 def test_numpy_search_matches_existing_search_and_loads_snapshot(search_database):

@@ -254,18 +254,26 @@ def test_search_candidate_ids_match_category_and_overlapping_dates(
     monkeypatch.setattr(sqlite, "DB_PATH", tmp_path / "search-candidates.db")
     sqlite.init_db()
     images = [
-        ("museum-range", "museum", "1920–1930"),
-        ("museum-old", "museum", "1890"),
-        ("reference-range", "reference_website", "1910"),
-        ("museum-unknown-date", "museum", "n.d."),
+        ("museum-range", "museum", "1920–1930", "Painting", "Drawing on paper"),
+        ("museum-old", "museum", "1890", "Painting", "Oil on canvas"),
+        (
+            "reference-range",
+            "reference_website",
+            "1910",
+            "Painting",
+            "DRAWING ON PAPER",
+        ),
+        ("museum-unknown-date", "museum", "n.d.", "Sculpture", None),
     ]
-    for title, category, date in images:
+    for title, category, date, object_type, medium in images:
         sqlite.insert_embedding(
             f"https://example.com/{title}",
             title,
             [1.0, 0.0],
             date=date,
             source_category=category,
+            object_name=object_type,
+            medium=medium,
         )
 
     with closing(sqlite.get_connection()) as connection:
@@ -275,11 +283,35 @@ def test_search_candidate_ids_match_category_and_overlapping_dates(
                 "SELECT id FROM images WHERE title = 'museum-range'"
             )
         }
+        expected_medium = {
+            row["id"]
+            for row in connection.execute(
+                """
+                SELECT id FROM images
+                WHERE medium_normalized = 'drawing on paper'
+                """
+            )
+        }
+        expected_object_type = {
+            row["id"]
+            for row in connection.execute(
+                "SELECT id FROM images WHERE object_type_normalized = 'painting'"
+            )
+        }
 
     assert sqlite.search_candidate_ids(
         source_category="museum", date_from=1900, date_to=1925
     ) == expected
     assert sqlite.search_candidate_ids(source_category="movie_screencaps_website") == set()
+    assert sqlite.search_candidate_ids(medium=" \tDRAWING  ON  PAPER ") == expected_medium
+    assert sqlite.search_candidate_ids(object_type="PAINTING") == expected_object_type
+    assert sqlite.search_candidate_ids(
+        source_category="museum",
+        date_from=1900,
+        date_to=1925,
+        medium="drawing on paper",
+        object_type="painting",
+    ) == expected
 
 
 def test_search_candidate_ids_reject_reversed_year_bounds(tmp_path, monkeypatch):
@@ -288,6 +320,13 @@ def test_search_candidate_ids_reject_reversed_year_bounds(tmp_path, monkeypatch)
 
     with pytest.raises(ValueError, match="date_from must not be later"):
         sqlite.search_candidate_ids(date_from=1925, date_to=1900)
+
+
+def test_search_candidate_ids_reject_empty_metadata_filters():
+    with pytest.raises(ValueError, match="medium must not be empty"):
+        sqlite.search_candidate_ids(medium=" \t ")
+    with pytest.raises(ValueError, match="object_type must not be empty"):
+        sqlite.search_candidate_ids(object_type=" ")
 
 
 def test_init_db_repairs_embedding_dimension_metadata(tmp_path, monkeypatch):

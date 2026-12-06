@@ -10,6 +10,7 @@ from fastapi.responses import Response
 from PIL import Image
 
 from backend.api.schemas import ArtworkResponse, RandomGalleryRequest, SearchResponse
+from backend.domain.metadata_normalization import normalize_filter_value
 from backend.domain.models import SourceCategory
 from backend.search.image_service import prepare_image_for_search
 from backend.search.index import SearchIndex, SearchMatch, search_index
@@ -58,10 +59,14 @@ def search(
     source_category: SourceCategory | None = None,
     date_from: Annotated[int | None, Query(ge=1, le=9999)] = None,
     date_to: Annotated[int | None, Query(ge=1, le=9999)] = None,
+    medium: str | None = None,
+    object_type: str | None = None,
 ) -> list[SearchResponse]:
     if not q.strip():
         raise HTTPException(status_code=400, detail="q cannot be empty")
     _validate_date_filter(date_from, date_to)
+    normalized_medium = _normalize_metadata_filter(medium, "medium")
+    normalized_object_type = _normalize_metadata_filter(object_type, "object_type")
 
     encoder = request.app.state.encoder
     text_embedding = encoder.get_text_embedding(encoder.model, encoder.processor, q)[0]
@@ -72,6 +77,8 @@ def search(
         source_category,
         date_from,
         date_to,
+        normalized_medium,
+        normalized_object_type,
     )
     return [_to_response(match) for match in matches]
 
@@ -95,8 +102,12 @@ async def search_by_image(
     source_category: SourceCategory | None = None,
     date_from: Annotated[int | None, Query(ge=1, le=9999)] = None,
     date_to: Annotated[int | None, Query(ge=1, le=9999)] = None,
+    medium: str | None = None,
+    object_type: str | None = None,
 ) -> list[SearchResponse]:
     _validate_date_filter(date_from, date_to)
+    normalized_medium = _normalize_metadata_filter(medium, "medium")
+    normalized_object_type = _normalize_metadata_filter(object_type, "object_type")
     if not file.content_type or not file.content_type.startswith("image/"):
         raise HTTPException(
             status_code=415,
@@ -121,6 +132,8 @@ async def search_by_image(
         source_category,
         date_from,
         date_to,
+        normalized_medium,
+        normalized_object_type,
     )
     return [_to_response(match) for match in matches]
 
@@ -133,6 +146,15 @@ def _validate_date_filter(date_from: int | None, date_to: int | None) -> None:
         )
 
 
+def _normalize_metadata_filter(value: str | None, name: str) -> str | None:
+    if value is None:
+        return None
+    normalized = normalize_filter_value(value)
+    if normalized is None:
+        raise HTTPException(status_code=422, detail=f"{name} must not be empty")
+    return normalized
+
+
 def _search_matches(
     embedding: list[float],
     k: int,
@@ -140,10 +162,27 @@ def _search_matches(
     source_category: SourceCategory | None,
     date_from: int | None,
     date_to: int | None,
+    medium: str | None,
+    object_type: str | None,
 ) -> list[SearchMatch]:
-    if source_category is None and date_from is None and date_to is None:
+    if all(
+        value is None
+        for value in (
+            source_category,
+            date_from,
+            date_to,
+            medium,
+            object_type,
+        )
+    ):
         return search_index(embedding, k, indexes)
-    allowed_ids = search_candidate_ids(source_category, date_from, date_to)
+    allowed_ids = search_candidate_ids(
+        source_category,
+        date_from,
+        date_to,
+        medium,
+        object_type,
+    )
     return search_index(embedding, k, indexes, allowed_ids)
 
 
