@@ -64,6 +64,40 @@ def random_image_rows(k: int, exclude_ids: set[int]) -> list[sqlite3.Row]:
     return [rows_by_id[image_id] for image_id in ids]
 
 
+def search_candidate_ids(
+    source_category: SourceCategory | None = None,
+    date_from: int | None = None,
+    date_to: int | None = None,
+) -> set[int] | None:
+    if source_category is None and date_from is None and date_to is None:
+        return None
+    if date_from is not None and date_to is not None and date_from > date_to:
+        raise ValueError("date_from must not be later than date_to")
+
+    conditions = []
+    parameters: list[str | int] = []
+    if source_category is not None:
+        conditions.append("source_category = ?")
+        parameters.append(source_category)
+    if date_from is not None or date_to is not None:
+        conditions.extend(
+            ("date_start_year IS NOT NULL", "date_end_year IS NOT NULL")
+        )
+        if date_from is not None:
+            conditions.append("date_end_year >= ?")
+            parameters.append(date_from)
+        if date_to is not None:
+            conditions.append("date_start_year <= ?")
+            parameters.append(date_to)
+
+    with closing(get_connection()) as connection:
+        rows = connection.execute(
+            f"SELECT id FROM images WHERE {' AND '.join(conditions)}",
+            parameters,
+        ).fetchall()
+    return {int(row["id"]) for row in rows}
+
+
 def init_db() -> None:
     with closing(get_connection()) as conn:
         conn.executescript(

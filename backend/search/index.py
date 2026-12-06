@@ -96,7 +96,10 @@ def load_search_index_from_connection(connection: Connection) -> dict[int, Searc
 
 
 def search_index(
-    embedding: Sequence[float], k: int, indexes: dict[int, SearchIndex]
+    embedding: Sequence[float],
+    k: int,
+    indexes: dict[int, SearchIndex],
+    allowed_ids: set[int] | None = None,
 ) -> list[SearchMatch]:
     if k < 1:
         raise ValueError("k must be at least 1")
@@ -111,9 +114,19 @@ def search_index(
         return []
 
     index = indexes[len(query)]
-    scores = index.vectors @ query
+    if allowed_ids is None:
+        candidate_ids = index.ids
+        candidate_vectors = index.vectors
+    else:
+        eligible = np.isin(index.ids, list(allowed_ids))
+        candidate_ids = index.ids[eligible]
+        candidate_vectors = index.vectors[eligible]
+        if not len(candidate_ids):
+            return []
+
+    scores = candidate_vectors @ query
     order = np.argsort(-scores, kind="stable")[:k]
-    ids = [int(index.ids[position]) for position in order]
+    ids = [int(candidate_ids[position]) for position in order]
     placeholders = ",".join("?" for _ in ids)
     with closing(get_connection()) as connection:
         thumbnail_dimensions = thumbnail_dimensions_sql(connection)

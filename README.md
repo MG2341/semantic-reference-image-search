@@ -333,6 +333,16 @@ in-memory vectors, and retrieve metadata for the best matches from SQLite:
 GET http://127.0.0.1:8000/search?q=a+red+flower&k=24
 ```
 
+Search accepts optional `source_category`, `date_from`, and `date_to` query
+parameters. Date bounds are inclusive and match artworks whose normalized date
+interval overlaps the requested interval; records with unrecognized dates are
+excluded when a date filter is used. For example:
+
+```text
+GET http://127.0.0.1:8000/search?q=a+red+flower&source_category=museum&date_from=1900&date_to=1925
+```
+
+The same filters are available on `/search/image`.
 Each result includes the stored artwork metadata and its cosine-similarity
 score. `image_url` is the stored image URL, `thumbnail_url` is the thumbnail
 (or the image URL when no separate thumbnail is stored), and `met_page_url`
