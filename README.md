@@ -285,7 +285,10 @@ The generated `search_snapshot` directory is excluded from Git but included
 in the Docker image you build locally. Cloud Run loads these
 files instead of downloading or processing the full database. The source
 database remains necessary for ingestion and future snapshot generation.
-Rebuild the snapshot and redeploy after changing metadata or embeddings.
+Initialize the full database with the current application before generating a
+snapshot so its metadata migrations and backfills are applied. Rebuild the
+snapshot and redeploy after changing metadata, filters, or embeddings; deploying
+new filter code with an older snapshot can cause filtered searches to fail.
 
 ## Deploying to Google Cloud Run
 

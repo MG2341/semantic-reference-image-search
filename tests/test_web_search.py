@@ -26,8 +26,9 @@ def search_database(tmp_path, monkeypatch):
     sqlite.init_db()
 
 
+@pytest.mark.parametrize("snapshot", [False, True])
 def test_search_endpoints_filter_by_source_and_overlapping_dates(
-    search_database, monkeypatch
+    search_database, tmp_path, monkeypatch, snapshot
 ):
     images = [
         (
@@ -60,6 +61,12 @@ def test_search_endpoints_filter_by_source_and_overlapping_dates(
             medium=medium,
         )
 
+    snapshot_dir = None
+    if snapshot:
+        snapshot_dir = tmp_path / "snapshot"
+        search_snapshot.create_snapshot(sqlite.DB_PATH, snapshot_dir)
+        monkeypatch.setattr(sqlite, "DB_PATH", snapshot_dir / "metadata.sqlite3")
+
     encoder = Encoder(
         "model",
         "processor",
@@ -69,7 +76,7 @@ def test_search_endpoints_filter_by_source_and_overlapping_dates(
     monkeypatch.setattr(web, "initialize_database", lambda: None)
     monkeypatch.setattr(web, "load_encoder", lambda: encoder)
     monkeypatch.setattr(web, "load_search_index", load_search_index)
-    monkeypatch.setattr(web, "SEARCH_SNAPSHOT_DIR", None)
+    monkeypatch.setattr(web, "SEARCH_SNAPSHOT_DIR", snapshot_dir)
 
     image_bytes = BytesIO()
     Image.new("RGB", (1, 1), color="white").save(image_bytes, format="PNG")
