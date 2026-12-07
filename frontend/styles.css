@@ -78,6 +78,15 @@
       display: none;
     }
 
+    .filter-field summary .filter-select-all {
+      flex: none;
+      width: auto;
+      margin: 0 .5rem 0 0;
+      padding: 0;
+      accent-color: #704013;
+      cursor: pointer;
+    }
+
     .filter-field summary > span:last-of-type {
       min-width: 0;
       overflow: hidden;

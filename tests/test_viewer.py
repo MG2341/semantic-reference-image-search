@@ -364,6 +364,92 @@ def test_medium_options_failure_can_be_retried(page: Page):
     expect(page.locator("#medium-filter-status")).to_be_empty()
 
 
+def test_select_all_works_before_opening_and_tracks_individual_choices(page: Page):
+    requests = _open_page(page, [_result()], medium_options=["Oil", "Watercolor"])
+    root = page.locator("#medium-filter")
+    select_all = root.get_by_role("checkbox", name="Select all medium options")
+    expect(select_all).to_be_checked()
+    select_all.uncheck()
+    expect(root.locator("summary")).to_have_text("Medium (0 selected)")
+    assert root.evaluate("(el) => el.open") is False
+    page.get_by_role("button", name="a stormy sea at night").click()
+    expect(page.locator("#status")).to_have_text(
+        "No matching images: select at least one medium."
+    )
+    assert not any(urlparse(url).path == "/search" for _, url in requests)
+
+    root.locator("summary").click()
+    oil = root.get_by_role("checkbox", name="Oil")
+    watercolor = root.get_by_role("checkbox", name="Watercolor")
+    expect(oil).not_to_be_checked()
+    expect(watercolor).not_to_be_checked()
+    oil.check()
+    assert select_all.evaluate("(el) => el.indeterminate")
+    select_all.check()
+    expect(oil).to_be_checked()
+    expect(watercolor).to_be_checked()
+    expect(root.locator("summary")).to_have_text("Medium")
+    assert root.evaluate("(el) => el.open") is True
+    with page.expect_response("**/search?*") as response:
+        page.get_by_role("button", name="a stormy sea at night").click()
+    assert "medium" not in parse_qs(urlparse(response.value.url).query)
+
+    select_all.focus()
+    page.keyboard.press("Space")
+    expect(oil).not_to_be_checked()
+    expect(watercolor).not_to_be_checked()
+    assert root.evaluate("(el) => el.open") is True
+
+
+def test_select_all_handles_empty_options_and_loading_failure(page: Page):
+    _open_page(page, [], medium_options=[], medium_failures=[True, False])
+    root = page.locator("#medium-filter")
+    select_all = root.get_by_role("checkbox", name="Select all medium options")
+    select_all.uncheck()
+    expect(root.locator(".filter-status")).to_have_text(
+        "Could not load medium options. Searches will not filter by medium."
+    )
+    expect(select_all).to_be_checked()
+    expect(root).to_have_attribute("open", "")
+    page.get_by_role("button", name="Retry").click()
+    expect(root.locator(".filter-status")).to_have_text("No medium options are available.")
+    expect(select_all).to_be_disabled()
+    expect(select_all).not_to_be_checked()
+    assert page.locator("#year-filter").get_by_role("checkbox").count() == 0
+
+
+@pytest.mark.parametrize("image_search", [False, True])
+def test_search_waits_for_select_all_options(page: Page, image_search):
+    requests = _open_page(page, [_result()])
+    page.evaluate("""() => {
+        const originalFetch = window.fetch;
+        window.fetch = (url, ...args) => {
+          if (url.startsWith("/api/filter-options")) {
+            return new Promise((resolve) => {
+              window.resolveFilterOptions = () => resolve(
+                new Response(JSON.stringify(["Oil", "Watercolor"]))
+              );
+            });
+          }
+          return originalFetch(url, ...args);
+        };
+    }""")
+    page.get_by_role("checkbox", name="Select all medium options").uncheck()
+    if image_search:
+        page.locator("#image-input").set_input_files(
+            {"name": "reference.png", "mimeType": "image/png", "buffer": b"test"}
+        )
+        page.get_by_role("button", name="Search", exact=True).click()
+    else:
+        page.get_by_role("button", name="a stormy sea at night").click()
+    assert not any(urlparse(url).path in {"/search", "/search/image"} for _, url in requests)
+    page.evaluate("window.resolveFilterOptions()")
+    expect(page.locator("#status")).to_have_text(
+        "No matching images: select at least one medium."
+    )
+    assert not any(urlparse(url).path in {"/search", "/search/image"} for _, url in requests)
+
+
 @pytest.mark.parametrize(("from_year", "to_year", "date_params"), [
     ("", "", {}),
     ("1900", "", {"date_from": ["1900"]}),
@@ -454,6 +540,7 @@ def test_choice_filter_ui_instances_keep_selections_independent(page: Page):
           root,
           optionsUrl: "/api/filter-options?field=medium",
           text: {
+            selectAll: "Select all second options",
             loading: "Loading",
             empty: "No options",
             failed: "Failed",
@@ -470,6 +557,12 @@ def test_choice_filter_ui_instances_keep_selections_independent(page: Page):
     expect(page.locator("#medium-filter").get_by_role("checkbox", name="Watercolor")).to_be_checked()
     expect(page.locator("#medium-filter-label")).to_have_text("Medium (1 selected)")
     expect(second.locator("summary")).to_have_text("Second filter (1/2)")
+    second_select_all = second.get_by_role("checkbox", name="Select all second options")
+    second_select_all.click()
+    expect(second.get_by_role("checkbox", name="Watercolor")).to_be_checked()
+    second_select_all.uncheck()
+    expect(second.get_by_role("checkbox", name="Oil")).not_to_be_checked()
+    expect(page.locator("#medium-filter").get_by_role("checkbox", name="Watercolor")).to_be_checked()
 
 
 def test_choice_filter_defaults_and_empty_selection(page: Page):

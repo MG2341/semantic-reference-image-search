@@ -348,6 +348,7 @@ synonyms. The viewer offers medium and year filters for text and image searches.
 All available medium values are checked by default, which leaves results
 unrestricted, including images without a known medium. Unchecking some limits
 searches to the remaining checked values; unchecking all yields no results.
+The checkbox on the medium filter button selects or clears all its options.
 The year filter accepts either or both inclusive bounds, and the two fields
 combine with AND. The random gallery is not filtered. All filters are also
 available through the API. For example:
