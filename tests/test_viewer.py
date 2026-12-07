@@ -66,6 +66,8 @@ def _open_page(
     delayed_random: list | None = None,
     random_error: bool = False,
     delayed_thumbnails: list | None = None,
+    medium_options: list[str] | None = None,
+    medium_failures: list[bool] | None = None,
 ):
     requests = []
     failed_images = failed_images or set()
@@ -85,6 +87,11 @@ def _open_page(
             route.fulfill(content_type=content_type, body=asset.read_text(encoding="utf-8"))
         elif url.netloc == "viewer.example.test" and url.path.startswith("/api/warmup-"):
             route.fulfill(status=204)
+        elif url.netloc == "viewer.example.test" and url.path == "/api/filter-options":
+            if medium_failures and medium_failures.pop(0):
+                route.fulfill(status=500)
+            else:
+                route.fulfill(json=medium_options if medium_options is not None else [])
         elif url.netloc == "viewer.example.test" and url.path == "/gallery/random":
             body = request.post_data_json
             if random_requests is not None:
@@ -205,7 +212,7 @@ def test_text_search_opens_image_details_and_restores_focus(page: Page):
     expect(card).to_be_focused()
 
 
-def test_search_without_filter_controls(page: Page):
+def test_search_without_selected_filters(page: Page):
     requests = _open_page(page, [_result()])
 
     page.get_by_role("button", name="a stormy sea at night").click()
@@ -222,13 +229,132 @@ def test_search_without_filter_controls(page: Page):
     page.locator("#image-input").set_input_files(
         {"name": "reference.png", "mimeType": "image/png", "buffer": b"test"}
     )
-    page.get_by_role("button", name="Search", exact=True).click()
+    with page.expect_response("**/search/image?*"):
+        page.get_by_role("button", name="Search", exact=True).click()
     image_request = next(
         url for method, url in requests
         if method == "POST" and urlparse(url).path == "/search/image"
     )
     assert parse_qs(urlparse(image_request).query) == {
         "k": ["100"],
+    }
+
+
+def test_medium_choices_apply_to_text_and_image_searches(page: Page):
+    requests = _open_page(
+        page, [_result()], medium_options=["Oil on canvas", "Watercolor", "Charcoal"]
+    )
+    page.locator("#medium-filter-label").click()
+    expect(page.get_by_role("checkbox", name="Oil on canvas")).to_be_checked()
+    expect(page.get_by_role("checkbox", name="Watercolor")).to_be_checked()
+    expect(page.get_by_role("checkbox", name="Charcoal")).to_be_checked()
+    _search(page)
+    text_requests = [
+        url for method, url in requests
+        if method == "GET" and urlparse(url).path == "/search"
+    ]
+    assert "medium" not in parse_qs(urlparse(text_requests[-1]).query)
+
+    page.get_by_role("checkbox", name="Charcoal").uncheck()
+    expect(page.locator("#medium-filter-label")).to_have_text("Medium (2 selected)")
+    with page.expect_response("**/search?*"):
+        page.get_by_role("button", name="a stormy sea at night").click()
+    text_requests = [
+        url for method, url in requests
+        if method == "GET" and urlparse(url).path == "/search"
+    ]
+    assert parse_qs(urlparse(text_requests[-1]).query)["medium"] == ["Oil on canvas", "Watercolor"]
+
+    page.locator("#image-input").set_input_files(
+        {"name": "reference.png", "mimeType": "image/png", "buffer": b"test"}
+    )
+    with page.expect_response("**/search/image?*"):
+        page.get_by_role("button", name="Search", exact=True).click()
+    image_request = next(
+        url for method, url in requests
+        if method == "POST" and urlparse(url).path == "/search/image"
+    )
+    assert parse_qs(urlparse(image_request).query)["medium"] == ["Oil on canvas", "Watercolor"]
+
+    page.get_by_role("checkbox", name="Oil on canvas").uncheck()
+    page.get_by_role("checkbox", name="Watercolor").uncheck()
+    expect(page.locator("#medium-filter-label")).to_have_text("Medium (0 selected)")
+    search_request_count = sum(
+        urlparse(url).path in {"/search", "/search/image"} for _, url in requests
+    )
+    page.get_by_role("button", name="a stormy sea at night").click()
+    expect(page.locator("#status")).to_have_text(
+        "No matching images: select at least one medium."
+    )
+    expect(page.locator("#results-grid .card")).to_have_count(0)
+    page.locator("#image-input").set_input_files(
+        {"name": "reference.png", "mimeType": "image/png", "buffer": b"test"}
+    )
+    page.get_by_role("button", name="Search", exact=True).click()
+    expect(page.locator("#status")).to_have_text(
+        "No matching images: select at least one medium."
+    )
+    assert sum(
+        urlparse(url).path in {"/search", "/search/image"} for _, url in requests
+    ) == search_request_count
+
+    page.get_by_role("checkbox", name="Oil on canvas").check()
+    page.get_by_role("checkbox", name="Watercolor").check()
+    page.get_by_role("checkbox", name="Charcoal").check()
+    expect(page.locator("#medium-filter-label")).to_have_text("Medium")
+    with page.expect_response("**/search?*"):
+        page.get_by_role("button", name="a stormy sea at night").click()
+    text_requests = [
+        url for method, url in requests
+        if method == "GET" and urlparse(url).path == "/search"
+    ]
+    assert "medium" not in parse_qs(urlparse(text_requests[-1]).query)
+
+
+def test_medium_options_failure_can_be_retried(page: Page):
+    _open_page(page, [], medium_options=["Oil"], medium_failures=[True, False])
+    page.locator("#medium-filter-label").click()
+    expect(page.locator("#medium-filter-status")).to_have_text(
+        "Could not load medium options. Searches will not filter by medium."
+    )
+    page.get_by_role("button", name="Retry").click()
+    expect(page.get_by_role("checkbox", name="Oil")).to_be_checked()
+    expect(page.locator("#medium-filter-status")).to_be_empty()
+
+
+def test_choice_filter_defaults_and_empty_selection(page: Page):
+    _open_page(page, [])
+    result = page.evaluate("""async () => {
+        const { createMultiChoiceFilter } = await import("/static/filters.js");
+        const filter = createMultiChoiceFilter("example");
+        filter.setOptions(["first", "second"]);
+        const all = new URLSearchParams();
+        filter.appendTo(all);
+        const initial = filter.value;
+        filter.setValue([]);
+        const matchesNothing = filter.matchesNothing;
+        let emptyRejected = false;
+        try {
+          filter.appendTo(new URLSearchParams());
+        } catch (error) {
+          if (!(error instanceof Error)) throw error;
+          emptyRejected = true;
+        }
+        let unknownRejected = false;
+        try {
+          filter.setValue(["unknown"]);
+        } catch (error) {
+          if (!(error instanceof RangeError)) throw error;
+          unknownRejected = true;
+        }
+        return {initial, all: all.toString(), matchesNothing, emptyRejected, unknownRejected};
+    }""")
+    assert result == {
+        "initial": ["first", "second"],
+        "all": "",
+        "matchesNothing": True,
+        "emptyRejected": True,
+        "unknownRejected": True,
     }
 
 

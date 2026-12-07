@@ -52,6 +52,47 @@
       gap: .7rem;
     }
 
+    .filter-field {
+      margin-top: 1rem;
+      color: #d7c6b3;
+    }
+
+    .filter-field summary {
+      cursor: pointer;
+    }
+
+    .filter-field .filter-status {
+      margin: .5rem 0;
+      font-size: .9rem;
+    }
+
+    .filter-status:empty {
+      display: none;
+    }
+
+    .filter-options {
+      display: grid;
+      gap: .5rem;
+      max-height: 12rem;
+      overflow-y: auto;
+      margin-top: .5rem;
+    }
+
+    .filter-options label {
+      display: flex;
+      align-items: baseline;
+      gap: .5rem;
+      overflow-wrap: anywhere;
+    }
+
+    .filter-options input {
+      flex: none;
+      width: auto;
+      margin: 0;
+      padding: 0;
+      accent-color: #d79b5e;
+    }
+
     input {
       min-width: 0;
       flex: 1;

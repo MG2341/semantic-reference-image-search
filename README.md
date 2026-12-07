@@ -343,7 +343,11 @@ unrecognized dates are excluded when a date filter is used. Medium and object
 type filters accept repeated query parameters to match any selected value within
 that field. Values match the complete normalized database value: capitalization
 and repeated whitespace are ignored, but different phrases are not treated as
-synonyms. These filters are currently available through the API. For example:
+synonyms. The viewer offers a medium filter for text and image searches. All
+available medium values are checked by default, which leaves results unrestricted,
+including images without a known medium. Unchecking some limits searches to the
+remaining checked values; unchecking all yields no results. The random gallery is
+not filtered. All filters are also available through the API. For example:
 
 ```text
 GET http://127.0.0.1:8000/search?q=a+red+flower&source_category=museum&date_from=1900&date_to=1925&medium=drawing+on+paper&medium=oil+on+canvas&object_type=painting&object_type=sculpture
@@ -353,8 +357,7 @@ The same filters are available on `/search/image`.
 Available options are returned by `/api/filter-options?field=medium` or with
 `field=object_type`.
 The frontend filter foundation in `frontend/filters.js` provides reusable
-multiple-choice and year-range fields; no filter controls are currently
-registered in the UI.
+multiple-choice and year-range fields.
 Each result includes the stored artwork metadata and its cosine-similarity
 score. `image_url` is the stored image URL, `thumbnail_url` is the thumbnail
 (or the image URL when no separate thumbnail is stored), and `met_page_url`

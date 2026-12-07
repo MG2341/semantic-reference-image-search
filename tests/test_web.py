@@ -83,6 +83,7 @@ def test_search_endpoint_loads_resources_at_startup(monkeypatch):
         css_response = client.get("/static/styles.css")
         js_response = client.get("/static/app.js")
         gallery_response = client.get("/static/gallery.js")
+        filters_response = client.get("/static/filters.js")
         response = client.get("/search?q=painting&k=1")
         second_response = client.get("/search?q=painting&k=1")
         image_response = client.post(
@@ -93,7 +94,7 @@ def test_search_endpoint_loads_resources_at_startup(monkeypatch):
     assert page_response.status_code == 200
     assert 'href="/static/styles.css"' in page_response.text
     assert 'type="module" src="/static/app.js"' in page_response.text
-    assert 'class="search-filters"' not in page_response.text
+    assert 'id="medium-filter"' in page_response.text
     assert "selected-file" in page_response.text
     assert css_response.status_code == 200
     assert css_response.headers["content-type"].startswith("text/css")
@@ -105,6 +106,8 @@ def test_search_endpoint_loads_resources_at_startup(monkeypatch):
     assert "createObjectURL" in js_response.text
     assert gallery_response.status_code == 200
     assert "javascript" in gallery_response.headers["content-type"]
+    assert filters_response.status_code == 200
+    assert "javascript" in filters_response.headers["content-type"]
     assert response.status_code == 200
     assert response.json()[0] == {
         "id": 7,

@@ -8,7 +8,10 @@
  */
 
 /**
- * @typedef {FilterField<string[]>} MultiChoiceFilterField
+ * @typedef {FilterField<string[]> & {
+ *   setOptions: (options: string[]) => void,
+ *   matchesNothing: boolean
+ * }} MultiChoiceFilterField
  * @typedef {{from: number | null, to: number | null}} YearRange
  * @typedef {FilterField<YearRange>} YearRangeFilterField
  */
@@ -28,19 +31,40 @@ export function createMultiChoiceFilter(name) {
   requireName(name);
   /** @type {string[]} */
   let selected = [];
+  /** @type {Set<string> | null} */
+  let options = null;
   return {
     name,
     get value() {
       return [...selected];
+    },
+    get matchesNothing() {
+      return options !== null && options.size > 0 && selected.length === 0;
+    },
+    setOptions(values) {
+      if (!Array.isArray(values) ||
+          values.some((value) => typeof value !== "string" || !value.trim())) {
+        throw new TypeError("Filter options must be non-empty strings");
+      }
+      options = new Set(values);
+      selected = [...options];
     },
     setValue(values) {
       if (!Array.isArray(values) ||
           values.some((value) => typeof value !== "string" || !value.trim())) {
         throw new TypeError("Filter choices must be non-empty strings");
       }
+      const available = options;
+      if (available !== null && values.some((value) => !available.has(value))) {
+        throw new RangeError("Filter choices must be available options");
+      }
       selected = [...new Set(values)];
     },
     appendTo(params) {
+      if (this.matchesNothing) {
+        throw new Error("Cannot serialize a filter with no selected options");
+      }
+      if (options !== null && selected.length === options.size) return;
       for (const value of selected) params.append(name, value);
     },
   };
