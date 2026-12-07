@@ -245,12 +245,13 @@ def test_search_without_selected_filters(page: Page):
     {"width": 1280, "height": 720},
     {"width": 320, "height": 667},
 ])
-def test_filter_buttons_align_and_match_search_button(page: Page, viewport):
+def test_filter_buttons_are_compact_and_aligned(page: Page, viewport):
     page.set_viewport_size(viewport)
     _open_page(page, [], medium_options=["Oil"])
     medium = page.locator("#medium-filter summary")
     year = page.locator("#year-filter summary")
     search = page.get_by_role("button", name="Search", exact=True)
+    root_font_size = page.evaluate("parseFloat(getComputedStyle(document.documentElement).fontSize)")
     for control in (medium, year):
         for property_name in ("backgroundColor", "color", "borderRadius", "fontWeight"):
             assert control.evaluate("(el, property) => getComputedStyle(el)[property]", property_name) == (
@@ -264,8 +265,12 @@ def test_filter_buttons_align_and_match_search_button(page: Page, viewport):
         assert medium_box is not None and year_box is not None and search_box is not None
         assert medium_box["y"] == pytest.approx(year_box["y"], abs=1)
         assert medium_box["height"] == pytest.approx(year_box["height"], abs=1)
-        assert medium_box["height"] == pytest.approx(search_box["height"], abs=1)
+        assert medium_box["height"] == pytest.approx(2.8 * root_font_size, abs=1)
+        assert medium_box["height"] < search_box["height"]
         assert medium_box["x"] + medium_box["width"] <= year_box["x"]
+        controls_box = page.locator(".filter-controls").bounding_box()
+        assert controls_box is not None
+        assert controls_box["width"] <= 24 * root_font_size + 1
 
     assert_aligned()
     medium.focus()
