@@ -343,8 +343,7 @@ unrecognized dates are excluded when a date filter is used. Medium and object
 type filters accept repeated query parameters to match any selected value within
 that field. Values match the complete normalized database value: capitalization
 and repeated whitespace are ignored, but different phrases are not treated as
-synonyms. The UI presents available database values as multi-select options.
-For example:
+synonyms. These filters are currently available through the API. For example:
 
 ```text
 GET http://127.0.0.1:8000/search?q=a+red+flower&source_category=museum&date_from=1900&date_to=1925&medium=drawing+on+paper&medium=oil+on+canvas&object_type=painting&object_type=sculpture

@@ -7,20 +7,6 @@ const UI_TEXT = Object.freeze({
   queryPlaceholder: "Describe an image...",
   chooseImage: "Choose image",
   search: "Search",
-  filtersLabel: "Filter results",
-  sourceCategoryLabel: "Source",
-  allSources: "All sources",
-  museumSource: "Museum",
-  referenceWebsiteSource: "Reference website",
-  movieScreencapsSource: "Movie screencaps website",
-  otherSource: "Other",
-  unknownSource: "Unknown",
-  fromYearLabel: "From year",
-  toYearLabel: "To year",
-  invalidDateFilter: "Use years from 1 to 9999, with From year no later than To year.",
-  filterOptionsFailed: "Could not load filter options. Please try again later.",
-  noFilterOptions: "No options available",
-  multiSelectHelp: "Use Ctrl (Windows/Linux) or Command (Mac) to select multiple options.",
   examplesLabel: "Example searches",
   examplesPrompt: "Try:",
   stormySeaExample: "a stormy sea at night",
@@ -88,11 +74,6 @@ document.title = UI_TEXT.pageTitle;
 
 const form = document.querySelector("#search-form");
 const queryInput = document.querySelector("#query");
-const sourceCategoryInput = document.querySelector("#source-category");
-const dateFromInput = document.querySelector("#date-from");
-const dateToInput = document.querySelector("#date-to");
-const mediumInput = document.querySelector("#medium-filter");
-const objectTypeInput = document.querySelector("#object-type-filter");
 const imageSearchButton = document.querySelector("#image-search-button");
 const imageInput = document.querySelector("#image-input");
 const textWarmup = document.querySelector("#text-warmup");
@@ -347,7 +328,6 @@ async function loadRandomGallery() {
 async function runSearch(query) {
   const trimmedQuery = query.trim();
   if (!trimmedQuery) return;
-  if (!searchFiltersAreValid()) return;
   clearSelectedImage();
   queryInput.value = trimmedQuery;
   const generation = beginSearch();
@@ -357,7 +337,6 @@ async function runSearch(query) {
       q: trimmedQuery,
       k: String(PAGE_SIZE * 2),
     });
-    addSearchFilters(params);
     const response = await fetch(`/search?${params}`);
     if (!response.ok) throw new Error("Search request failed");
     const items = await response.json();
@@ -370,14 +349,12 @@ async function runSearch(query) {
 }
 
 async function runImageSearch(file) {
-  if (!searchFiltersAreValid()) return;
   const generation = beginSearch();
   status.textContent = UI_TEXT.searchingByImage;
   const formData = new FormData();
   formData.append("file", file, file.name);
   try {
     const params = new URLSearchParams({ k: String(PAGE_SIZE * 2) });
-    addSearchFilters(params);
     const response = await fetch(`/search/image?${params}`, {
       method: "POST",
       body: formData,
@@ -388,70 +365,6 @@ async function runImageSearch(file) {
   } catch (error) {
     if (generation === searchGeneration) status.textContent = UI_TEXT.imageSearchFailed;
   }
-}
-
-function addSearchFilters(params) {
-  if (sourceCategoryInput.value) {
-    params.set("source_category", sourceCategoryInput.value);
-  }
-  if (dateFromInput.value) params.set("date_from", dateFromInput.value);
-  if (dateToInput.value) params.set("date_to", dateToInput.value);
-  for (const option of mediumInput.selectedOptions) {
-    params.append("medium", option.value);
-  }
-  for (const option of objectTypeInput.selectedOptions) {
-    params.append("object_type", option.value);
-  }
-}
-
-async function loadFilterOptions(select, field) {
-  const params = new URLSearchParams({ field });
-  const response = await fetch(`/api/filter-options?${params}`);
-  if (!response.ok) throw new Error(`Could not load ${field} filter options`);
-  const values = await response.json();
-  if (!Array.isArray(values) || values.some((value) => typeof value !== "string")) {
-    throw new Error(`Invalid ${field} filter options response`);
-  }
-  if (values.length === 0) {
-    const option = document.createElement("option");
-    option.textContent = UI_TEXT.noFilterOptions;
-    option.disabled = true;
-    select.replaceChildren(option);
-    return;
-  }
-  const options = document.createDocumentFragment();
-  for (const value of values) {
-    const option = document.createElement("option");
-    option.value = value;
-    option.textContent = value;
-    options.append(option);
-  }
-  select.replaceChildren(options);
-  select.disabled = false;
-}
-
-Promise.all([
-  loadFilterOptions(mediumInput, "medium"),
-  loadFilterOptions(objectTypeInput, "object_type"),
-]).catch((error) => {
-  console.error("Filter options failed:", error);
-  status.textContent = UI_TEXT.filterOptionsFailed;
-});
-
-function searchFiltersAreValid() {
-  if (!dateFromInput.checkValidity() || !dateToInput.checkValidity()) {
-    status.textContent = UI_TEXT.invalidDateFilter;
-    return false;
-  }
-  if (
-    dateFromInput.value &&
-    dateToInput.value &&
-    Number(dateFromInput.value) > Number(dateToInput.value)
-  ) {
-    status.textContent = UI_TEXT.invalidDateFilter;
-    return false;
-  }
-  return true;
 }
 
 viewMore.addEventListener("click", async (event) => {

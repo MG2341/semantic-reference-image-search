@@ -93,11 +93,7 @@ def test_search_endpoint_loads_resources_at_startup(monkeypatch):
     assert page_response.status_code == 200
     assert 'href="/static/styles.css"' in page_response.text
     assert 'type="module" src="/static/app.js"' in page_response.text
-    assert 'id="source-category"' in page_response.text
-    assert 'id="date-from"' in page_response.text
-    assert 'id="date-to"' in page_response.text
-    assert 'id="medium-filter"' in page_response.text
-    assert 'id="object-type-filter"' in page_response.text
+    assert 'class="search-filters"' not in page_response.text
     assert "selected-file" in page_response.text
     assert css_response.status_code == 200
     assert css_response.headers["content-type"].startswith("text/css")

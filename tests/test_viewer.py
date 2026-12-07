@@ -84,14 +84,6 @@ def _open_page(
             route.fulfill(content_type=content_type, body=asset.read_text(encoding="utf-8"))
         elif url.netloc == "viewer.example.test" and url.path.startswith("/api/warmup-"):
             route.fulfill(status=204)
-        elif url.netloc == "viewer.example.test" and url.path == "/api/filter-options":
-            field = parse_qs(url.query).get("field", [""])[0]
-            options = (
-                ["Drawing on paper", "Oil on canvas"]
-                if field == "medium"
-                else ["Painting", "Sculpture"]
-            )
-            route.fulfill(json=options)
         elif url.netloc == "viewer.example.test" and url.path == "/gallery/random":
             body = request.post_data_json
             if random_requests is not None:
@@ -212,17 +204,8 @@ def test_text_search_opens_image_details_and_restores_focus(page: Page):
     expect(card).to_be_focused()
 
 
-def test_search_filters_are_sent_for_text_and_image_search(page: Page):
+def test_search_without_filter_controls(page: Page):
     requests = _open_page(page, [_result()])
-    page.locator("#source-category").select_option("museum")
-    page.locator("#date-from").fill("1900")
-    page.locator("#date-to").fill("1925")
-    medium_input = page.locator("#medium-filter")
-    expect(medium_input.locator("option")).to_have_count(2)
-    medium_input.select_option(["Drawing on paper", "Oil on canvas"])
-    object_type_input = page.locator("#object-type-filter")
-    expect(object_type_input.locator("option")).to_have_count(2)
-    object_type_input.select_option(["Painting", "Sculpture"])
 
     page.get_by_role("button", name="a stormy sea at night").click()
     expect(page.get_by_role("button", name="View artwork: A painting")).to_be_visible()
@@ -233,11 +216,6 @@ def test_search_filters_are_sent_for_text_and_image_search(page: Page):
     assert parse_qs(urlparse(text_request).query) == {
         "q": ["a stormy sea at night"],
         "k": ["100"],
-        "source_category": ["museum"],
-        "date_from": ["1900"],
-        "date_to": ["1925"],
-        "medium": ["Drawing on paper", "Oil on canvas"],
-        "object_type": ["Painting", "Sculpture"],
     }
 
     page.locator("#image-input").set_input_files(
@@ -250,24 +228,7 @@ def test_search_filters_are_sent_for_text_and_image_search(page: Page):
     )
     assert parse_qs(urlparse(image_request).query) == {
         "k": ["100"],
-        "source_category": ["museum"],
-        "date_from": ["1900"],
-        "date_to": ["1925"],
-        "medium": ["Drawing on paper", "Oil on canvas"],
-        "object_type": ["Painting", "Sculpture"],
     }
-
-
-def test_reversed_year_filter_is_explained_without_searching(page: Page):
-    requests = _open_page(page, [_result()])
-    page.locator("#date-from").fill("1925")
-    page.locator("#date-to").fill("1900")
-    page.get_by_role("button", name="a stormy sea at night").click()
-
-    expect(page.locator("#status")).to_have_text(
-        "Use years from 1 to 9999, with From year no later than To year."
-    )
-    assert not any(urlparse(url).path == "/search" for _, url in requests)
 
 
 @pytest.mark.parametrize("viewport", [

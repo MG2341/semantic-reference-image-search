@@ -68,59 +68,9 @@
       height: 3.1rem;
     }
 
-    .search-filters {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
-      gap: .75rem;
-      margin: .9rem 0 0;
-      padding: .6rem .8rem .8rem;
-      border: 1px solid #66564a;
-      border-radius: .6rem;
-    }
-
-    .search-filters legend {
-      padding: 0 .4rem;
-      color: #bca995;
-    }
-
-    .search-filter {
-      display: flex;
-      flex-direction: column;
-      gap: .3rem;
-      color: #d7c6b3;
-      font-size: .9rem;
-    }
-
-    .search-filter-control {
-      min-width: 0;
-      width: 100%;
-      min-height: 2.7rem;
-      padding: .55rem .7rem;
-      border: 1px solid #66564a;
-      border-radius: .45rem;
-      background: #241f1b;
-      color: #fffaf3;
-      font: inherit;
-    }
-
     input:focus {
       border-color: #e0b477;
       outline: 2px solid #e0b47755;
-    }
-
-    .search-filter-control:focus {
-      border-color: #e0b477;
-      outline: 2px solid #e0b47755;
-    }
-
-    .search-filter-control[multiple] {
-      min-height: 8rem;
-      padding: .25rem;
-    }
-
-    .filter-help {
-      color: #bca995;
-      font-size: .75rem;
     }
 
     button {
