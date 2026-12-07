@@ -271,6 +271,18 @@ rerunning the command is safe.
 Search runs through the web app (see [Web API](#web-api)). Source types are
 assigned during ingestion and are never inferred from CLIP.
 
+Artwork medium descriptions are preserved as supplied by the source. When the
+full database is initialized, it creates and backfills `image_medium_categories`
+using deterministic rules for the supported categories; new or updated records
+are classified the same way. An artwork can have multiple categories. Described
+but unrecognized media are labeled Other, while insufficient metadata is
+labeled Unknown. Classification is approximate and can be reviewed using the
+original metadata. Initializing a full database without this table changes that
+database, so back it up before running the migration.
+
+The web/API medium filter still matches full descriptions until category
+filtering and snapshot support are added.
+
 ## Database for deployment
 
 The original SQLite database is configured by `SQLITE_DB_PATH` and excluded

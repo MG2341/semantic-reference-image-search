@@ -186,6 +186,125 @@ def test_update_image_metadata_refreshes_normalized_object_type_and_medium(
     assert row == ("Painting", "painting", "Drawing", "drawing")
 
 
+def test_medium_category_migration_preserves_metadata_and_is_idempotent(
+    tmp_path, monkeypatch
+):
+    database_path = tmp_path / "legacy-medium.db"
+    monkeypatch.setattr(sqlite, "DB_PATH", database_path)
+    with sqlite3.connect(database_path) as connection:
+        connection.execute(
+            """
+            CREATE TABLE images (
+                id INTEGER PRIMARY KEY,
+                image_url TEXT NOT NULL UNIQUE,
+                source_page_url TEXT NOT NULL,
+                medium TEXT,
+                object_name TEXT,
+                classification TEXT
+            )
+            """
+        )
+        connection.executemany(
+            "INSERT INTO images VALUES (?, ?, ?, ?, ?, ?)",
+            [
+                (1, "https://example.com/1", "https://example.com", "Watercolor and gouache", "Drawing", None),
+                (2, "https://example.com/2", "https://example.com", "Silk", None, None),
+                (3, "https://example.com/3", "https://example.com", None, None, None),
+            ],
+        )
+
+    sqlite.init_db()
+    sqlite.init_db()
+
+    with sqlite3.connect(database_path) as connection:
+        rows = connection.execute(
+            "SELECT image_id, category FROM image_medium_categories "
+            "ORDER BY image_id, category"
+        ).fetchall()
+        medium = connection.execute("SELECT medium FROM images WHERE id = 1").fetchone()
+        with pytest.raises(sqlite3.IntegrityError):
+            connection.execute(
+                "INSERT INTO image_medium_categories VALUES (?, ?)", (1, "Unlisted")
+            )
+
+    assert rows == [
+        (1, "Drawing"),
+        (1, "Gouache"),
+        (1, "Watercolors"),
+        (2, "Other"),
+        (3, "Unknown"),
+    ]
+    assert medium == ("Watercolor and gouache",)
+
+
+def test_medium_categories_follow_effective_insert_and_metadata_update(
+    tmp_path, monkeypatch
+):
+    monkeypatch.setattr(sqlite, "DB_PATH", tmp_path / "medium-updates.db")
+    sqlite.init_db()
+    image_url = "https://example.com/image.jpg"
+    sqlite.insert_embedding(image_url, "Example", [1.0], object_name="Painting")
+    sqlite.insert_embedding(
+        image_url, "Example", [1.0], object_name="Sculpture", medium="Oil on canvas"
+    )
+    with closing(sqlite.get_connection()) as connection:
+        assert [
+            row["category"] for row in connection.execute(
+                "SELECT category FROM image_medium_categories WHERE image_id = 1"
+            )
+        ] == ["Oil colors"]
+
+    metadata = extract_met_metadata(
+        {
+            "primaryImage": image_url,
+            "objectName": "Drawing",
+            "medium": "Watercolor and gouache",
+        },
+        1,
+    )
+    sqlite.update_image_metadata(
+        1, **{key: value for key, value in metadata.items() if key != "image_url"}
+    )
+    with closing(sqlite.get_connection()) as connection:
+        categories = {
+            row["category"] for row in connection.execute(
+                "SELECT category FROM image_medium_categories WHERE image_id = 1"
+            )
+        }
+    assert categories == {"Drawing", "Watercolors", "Gouache"}
+
+
+def test_medium_category_migration_rolls_back_if_classification_fails(
+    tmp_path, monkeypatch
+):
+    database_path = tmp_path / "failed-medium-migration.db"
+    monkeypatch.setattr(sqlite, "DB_PATH", database_path)
+    with sqlite3.connect(database_path) as connection:
+        connection.execute(
+            "CREATE TABLE images (id INTEGER PRIMARY KEY, image_url TEXT NOT NULL UNIQUE, "
+            "source_page_url TEXT NOT NULL, medium TEXT)"
+        )
+        connection.execute(
+            "INSERT INTO images VALUES (1, ?, ?, ?)",
+            ("https://example.com/1", "https://example.com", "Oil on canvas"),
+        )
+
+    def fail_classification(*args):
+        raise ValueError("classification failed")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(sqlite, "classify_medium", fail_classification)
+        with pytest.raises(ValueError, match="classification failed"):
+            sqlite.init_db()
+
+    with sqlite3.connect(database_path) as connection:
+        assert connection.execute(
+            "SELECT 1 FROM sqlite_master WHERE name = 'image_medium_categories'"
+        ).fetchone() is None
+        assert connection.execute("SELECT medium FROM images").fetchone() == ("Oil on canvas",)
+    sqlite.init_db()
+
+
 def test_init_db_backfills_source_category_from_existing_institution(
     tmp_path, monkeypatch
 ):
