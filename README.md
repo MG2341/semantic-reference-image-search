@@ -352,6 +352,9 @@ GET http://127.0.0.1:8000/search?q=a+red+flower&source_category=museum&date_from
 The same filters are available on `/search/image`.
 Available options are returned by `/api/filter-options?field=medium` or with
 `field=object_type`.
+The frontend filter foundation in `frontend/filters.js` provides reusable
+multiple-choice and year-range fields; no filter controls are currently
+registered in the UI.
 Each result includes the stored artwork metadata and its cosine-similarity
 score. `image_url` is the stored image URL, `thumbnail_url` is the thumbnail
 (or the image URL when no separate thumbnail is stored), and `met_page_url`

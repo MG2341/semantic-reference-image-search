@@ -77,7 +77,8 @@ def _open_page(
         if url.netloc == "viewer.example.test" and url.path == "/":
             route.fulfill(content_type="text/html", body=PAGE_HTML.read_text(encoding="utf-8"))
         elif url.netloc == "viewer.example.test" and url.path in {
-            "/static/app.js", "/static/gallery.js", "/static/styles.css"
+            "/static/app.js", "/static/gallery.js", "/static/filters.js",
+            "/static/styles.css",
         }:
             asset = FRONTEND_DIR / url.path.removeprefix("/static/")
             content_type = "text/javascript" if asset.suffix == ".js" else "text/css"
@@ -228,6 +229,72 @@ def test_search_without_filter_controls(page: Page):
     )
     assert parse_qs(urlparse(image_request).query) == {
         "k": ["100"],
+    }
+
+
+def test_abstract_filter_fields_serialize_and_validate(page: Page):
+    _open_page(page, [])
+    result = page.evaluate("""async () => {
+        const { createMultiChoiceFilter, createYearRangeFilter } =
+          await import("/static/filters.js");
+        const choices = createMultiChoiceFilter("example");
+        const years = createYearRangeFilter("years", "from", "to");
+        const empty = new URLSearchParams();
+        choices.appendTo(empty);
+        years.appendTo(empty);
+        choices.setValue(["first", "second", "first"]);
+        years.setValue({from: null, to: 1925});
+        const openRange = new URLSearchParams();
+        years.appendTo(openRange);
+        years.setValue({from: 1900, to: 1925});
+        const params = new URLSearchParams();
+        choices.appendTo(params);
+        years.appendTo(params);
+        let invalidRange = false;
+        try {
+          years.setValue({from: 1925, to: 1900});
+        } catch (error) {
+          if (!(error instanceof RangeError)) throw error;
+          invalidRange = true;
+        }
+        let invalidChoice = false;
+        try {
+          choices.setValue([" "]);
+        } catch (error) {
+          if (!(error instanceof TypeError)) throw error;
+          invalidChoice = true;
+        }
+        let invalidYear = false;
+        try {
+          years.setValue({from: 0, to: null});
+        } catch (error) {
+          if (!(error instanceof RangeError)) throw error;
+          invalidYear = true;
+        }
+        return {
+          empty: empty.toString(),
+          openRange: openRange.toString(),
+          choices: params.getAll("example"),
+          from: params.get("from"),
+          to: params.get("to"),
+          invalidRange,
+          invalidChoice,
+          invalidYear,
+          remainingYears: years.value,
+          remainingChoices: choices.value,
+        };
+    }""")
+    assert result == {
+        "empty": "",
+        "openRange": "to=1925",
+        "choices": ["first", "second"],
+        "from": "1900",
+        "to": "1925",
+        "invalidRange": True,
+        "invalidChoice": True,
+        "invalidYear": True,
+        "remainingYears": {"from": 1900, "to": 1925},
+        "remainingChoices": ["first", "second"],
     }
 
 
