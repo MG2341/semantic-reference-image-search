@@ -1,5 +1,5 @@
 import { createGallery } from "./gallery.js";
-import { createMultiChoiceFilter } from "./filters.js";
+import { createMultiChoiceFilter, createYearRangeFilter } from "./filters.js";
 import { setupMultiChoiceFilter } from "./choice-filter-ui.js";
 import { createArtworkViewer } from "./artwork-viewer.js";
 
@@ -16,6 +16,12 @@ const UI_TEXT = Object.freeze({
   loadingMediumOptions: "Loading medium options...",
   noMediumOptions: "No medium options are available.",
   mediumOptionsFailed: "Could not load medium options. Searches will not filter by medium.",
+  yearFilter: "Year",
+  yearFrom: "From year",
+  yearTo: "To year",
+  invalidYears: "Years must be whole numbers from 1 to 9999.",
+  invalidYearOrder: "From year must not be later than to year.",
+  fixYearFilter: "Please correct the year filter before searching.",
   retryFilterOptions: "Retry",
   examplesLabel: "Example searches",
   examplesPrompt: "Try:",
@@ -87,6 +93,11 @@ const form = document.querySelector("#search-form");
 const queryInput = document.querySelector("#query");
 const imageSearchButton = document.querySelector("#image-search-button");
 const imageInput = document.querySelector("#image-input");
+const yearFilterDetails = document.querySelector("#year-filter");
+const yearFrom = document.querySelector("#year-from");
+const yearTo = document.querySelector("#year-to");
+const yearFilterStatus = document.querySelector("#year-filter-status");
+const yearSelection = document.querySelector("#year-selection");
 const textWarmup = document.querySelector("#text-warmup");
 const imageWarmup = document.querySelector("#image-warmup");
 const selectedFile = document.querySelector("#selected-file");
@@ -124,6 +135,7 @@ let randomResults = false;
 const seenRandomIds = new Set();
 let searchGeneration = 0;
 const mediumFilter = createMultiChoiceFilter("medium");
+const yearFilter = createYearRangeFilter("year", "date_from", "date_to");
 setupMultiChoiceFilter({
   filter: mediumFilter,
   root: document.querySelector("#medium-filter"),
@@ -135,6 +147,41 @@ setupMultiChoiceFilter({
     selectionCount: UI_TEXT.mediumSelectionCount,
   },
 });
+
+function readYearFilter() {
+  const from = yearFrom.value.trim();
+  const to = yearTo.value.trim();
+  if ((from && !/^\d+$/.test(from)) || (to && !/^\d+$/.test(to))) {
+    yearFilterStatus.textContent = UI_TEXT.invalidYears;
+    yearFilterDetails.open = true;
+    return false;
+  }
+  const fromYear = from ? Number(from) : null;
+  const toYear = to ? Number(to) : null;
+  try {
+    yearFilter.setValue({ from: fromYear, to: toYear });
+  } catch (error) {
+    if (!(error instanceof RangeError)) throw error;
+    yearFilterStatus.textContent =
+      fromYear !== null && toYear !== null && fromYear > toYear &&
+      fromYear >= 1 && fromYear <= 9999 && toYear >= 1 && toYear <= 9999
+        ? UI_TEXT.invalidYearOrder : UI_TEXT.invalidYears;
+    yearFilterDetails.open = true;
+    return false;
+  }
+  yearFilterStatus.textContent = "";
+  return true;
+}
+
+function updateYearSelection() {
+  const from = yearFrom.value.trim();
+  const to = yearTo.value.trim();
+  yearSelection.textContent = from || to ? ` (${from || "..."} - ${to || "..."})` : "";
+  yearFilterStatus.textContent = "";
+}
+
+yearFrom.addEventListener("input", updateYearSelection);
+yearTo.addEventListener("input", updateYearSelection);
 
 function warmupTextSearch() {
   if (textWarmupStarted) return;
@@ -227,9 +274,13 @@ async function loadRandomGallery() {
 async function runSearch(query) {
   const trimmedQuery = query.trim();
   if (!trimmedQuery) return;
+  const generation = beginSearch();
+  if (!readYearFilter()) {
+    status.textContent = UI_TEXT.fixYearFilter;
+    return;
+  }
   clearSelectedImage();
   queryInput.value = trimmedQuery;
-  const generation = beginSearch();
   if (mediumFilter.matchesNothing) {
     status.textContent = UI_TEXT.noMediumSelected;
     return;
@@ -241,6 +292,7 @@ async function runSearch(query) {
       k: String(PAGE_SIZE * 2),
     });
     mediumFilter.appendTo(params);
+    yearFilter.appendTo(params);
     const response = await fetch(`/search?${params}`);
     if (!response.ok) throw new Error("Search request failed");
     const items = await response.json();
@@ -254,6 +306,10 @@ async function runSearch(query) {
 
 async function runImageSearch(file) {
   const generation = beginSearch();
+  if (!readYearFilter()) {
+    status.textContent = UI_TEXT.fixYearFilter;
+    return;
+  }
   if (mediumFilter.matchesNothing) {
     status.textContent = UI_TEXT.noMediumSelected;
     return;
@@ -264,6 +320,7 @@ async function runImageSearch(file) {
   try {
     const params = new URLSearchParams({ k: String(PAGE_SIZE * 2) });
     mediumFilter.appendTo(params);
+    yearFilter.appendTo(params);
     const response = await fetch(`/search/image?${params}`, {
       method: "POST",
       body: formData,

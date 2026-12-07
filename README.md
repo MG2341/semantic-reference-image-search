@@ -344,11 +344,13 @@ unrecognized dates are excluded when a date filter is used. Medium and object
 type filters accept repeated query parameters to match any selected value within
 that field. Values match the complete normalized database value: capitalization
 and repeated whitespace are ignored, but different phrases are not treated as
-synonyms. The viewer offers a medium filter for text and image searches. All
-available medium values are checked by default, which leaves results unrestricted,
-including images without a known medium. Unchecking some limits searches to the
-remaining checked values; unchecking all yields no results. The random gallery is
-not filtered. All filters are also available through the API. For example:
+synonyms. The viewer offers medium and year filters for text and image searches.
+All available medium values are checked by default, which leaves results
+unrestricted, including images without a known medium. Unchecking some limits
+searches to the remaining checked values; unchecking all yields no results.
+The year filter accepts either or both inclusive bounds, and the two fields
+combine with AND. The random gallery is not filtered. All filters are also
+available through the API. For example:
 
 ```text
 GET http://127.0.0.1:8000/search?q=a+red+flower&source_category=museum&date_from=1900&date_to=1925&medium=drawing+on+paper&medium=oil+on+canvas&object_type=painting&object_type=sculpture

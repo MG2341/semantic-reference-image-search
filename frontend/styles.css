@@ -93,6 +93,23 @@
       accent-color: #d79b5e;
     }
 
+    .year-inputs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: .75rem;
+      margin-top: .5rem;
+    }
+
+    .year-inputs label {
+      display: grid;
+      gap: .3rem;
+      flex: 1 1 8rem;
+    }
+
+    .year-inputs input {
+      width: 100%;
+    }
+
     input {
       min-width: 0;
       flex: 1;

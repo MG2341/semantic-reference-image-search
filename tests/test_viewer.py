@@ -323,6 +323,78 @@ def test_medium_options_failure_can_be_retried(page: Page):
     expect(page.locator("#medium-filter-status")).to_be_empty()
 
 
+@pytest.mark.parametrize(("from_year", "to_year", "date_params"), [
+    ("", "", {}),
+    ("1900", "", {"date_from": ["1900"]}),
+    ("", "1925", {"date_to": ["1925"]}),
+    ("1900", "1925", {"date_from": ["1900"], "date_to": ["1925"]}),
+])
+def test_year_and_medium_apply_to_both_searches(page: Page, from_year, to_year, date_params):
+    _open_page(page, [_result()], medium_options=["Oil", "Watercolor"])
+    page.locator("#medium-filter-label").click()
+    page.get_by_role("checkbox", name="Watercolor").uncheck()
+    page.locator("#year-filter summary").click()
+    page.get_by_label("From year").fill(from_year)
+    page.get_by_label("To year").fill(to_year)
+
+    with page.expect_response("**/search?*") as response:
+        page.get_by_role("button", name="a stormy sea at night").click()
+    assert parse_qs(urlparse(response.value.url).query) == {
+        "q": ["a stormy sea at night"], "k": ["100"], "medium": ["Oil"], **date_params,
+    }
+
+    page.locator("#image-input").set_input_files(
+        {"name": "reference.png", "mimeType": "image/png", "buffer": b"test"}
+    )
+    with page.expect_response("**/search/image?*") as response:
+        page.get_by_role("button", name="Search", exact=True).click()
+    assert parse_qs(urlparse(response.value.url).query) == {
+        "k": ["100"], "medium": ["Oil"], **date_params,
+    }
+    if from_year or to_year:
+        page.get_by_label("From year").fill("")
+        page.get_by_label("To year").fill("")
+        with page.expect_response("**/search?*") as response:
+            page.get_by_role("button", name="a stormy sea at night").click()
+        assert parse_qs(urlparse(response.value.url).query) == {
+            "q": ["a stormy sea at night"], "k": ["100"], "medium": ["Oil"],
+        }
+
+
+@pytest.mark.parametrize(("from_year", "to_year", "message"), [
+    ("0", "", "Years must be whole numbers from 1 to 9999."),
+    ("", "10000", "Years must be whole numbers from 1 to 9999."),
+    ("19.5", "", "Years must be whole numbers from 1 to 9999."),
+    ("1925", "1900", "From year must not be later than to year."),
+])
+def test_invalid_years_stop_text_and_image_searches(page: Page, from_year, to_year, message):
+    requests = _open_page(page, [_result()])
+    _search(page)
+    search_request_count = sum(
+        urlparse(url).path in {"/search", "/search/image"} for _, url in requests
+    )
+    page.locator("#year-filter summary").click()
+    page.get_by_label("From year").fill(from_year)
+    page.get_by_label("To year").fill(to_year)
+    page.locator("#year-filter summary").click()
+    page.get_by_role("button", name="a stormy sea at night").click()
+    expect(page.locator("#year-filter")).to_have_attribute("open", "")
+    expect(page.locator("#year-filter-status")).to_have_text(message)
+    expect(page.locator("#status")).to_have_text(
+        "Please correct the year filter before searching."
+    )
+    expect(page.locator("#results-grid .card")).to_have_count(0)
+
+    page.locator("#image-input").set_input_files(
+        {"name": "reference.png", "mimeType": "image/png", "buffer": b"test"}
+    )
+    page.get_by_role("button", name="Search", exact=True).click()
+    expect(page.locator("#year-filter-status")).to_have_text(message)
+    assert sum(
+        urlparse(url).path in {"/search", "/search/image"} for _, url in requests
+    ) == search_request_count
+
+
 def test_choice_filter_ui_instances_keep_selections_independent(page: Page):
     _open_page(page, [], medium_options=["Oil", "Watercolor"])
     page.evaluate("""async () => {
