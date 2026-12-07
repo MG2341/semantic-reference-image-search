@@ -241,6 +241,42 @@ def test_search_without_selected_filters(page: Page):
     }
 
 
+@pytest.mark.parametrize("viewport", [
+    {"width": 1280, "height": 720},
+    {"width": 320, "height": 667},
+])
+def test_filter_buttons_align_and_match_search_button(page: Page, viewport):
+    page.set_viewport_size(viewport)
+    _open_page(page, [], medium_options=["Oil"])
+    medium = page.locator("#medium-filter summary")
+    year = page.locator("#year-filter summary")
+    search = page.get_by_role("button", name="Search", exact=True)
+    for control in (medium, year):
+        for property_name in ("backgroundColor", "color", "borderRadius", "fontWeight"):
+            assert control.evaluate("(el, property) => getComputedStyle(el)[property]", property_name) == (
+                search.evaluate("(el, property) => getComputedStyle(el)[property]", property_name)
+            )
+
+    def assert_aligned():
+        medium_box = medium.bounding_box()
+        year_box = year.bounding_box()
+        search_box = search.bounding_box()
+        assert medium_box is not None and year_box is not None and search_box is not None
+        assert medium_box["y"] == pytest.approx(year_box["y"], abs=1)
+        assert medium_box["height"] == pytest.approx(year_box["height"], abs=1)
+        assert medium_box["height"] == pytest.approx(search_box["height"], abs=1)
+        assert medium_box["x"] + medium_box["width"] <= year_box["x"]
+
+    assert_aligned()
+    medium.focus()
+    page.keyboard.press("Enter")
+    expect(page.get_by_role("checkbox", name="Oil")).to_be_checked()
+    year.click()
+    expect(page.get_by_label("From year")).to_be_visible()
+    assert_aligned()
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+
+
 def test_medium_choices_apply_to_text_and_image_searches(page: Page):
     requests = _open_page(
         page, [_result()], medium_options=["Oil on canvas", "Watercolor", "Charcoal"]

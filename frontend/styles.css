@@ -52,13 +52,52 @@
       gap: .7rem;
     }
 
-    .filter-field {
+    .filter-controls {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      align-items: start;
+      gap: .7rem;
       margin-top: 1rem;
+    }
+
+    .filter-field {
+      min-width: 0;
       color: #d7c6b3;
     }
 
     .filter-field summary {
-      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      height: 3.1rem;
+      list-style: none;
+    }
+
+    .filter-field summary::-webkit-details-marker {
+      display: none;
+    }
+
+    .filter-field summary > span:last-of-type {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .filter-field summary::after {
+      content: "";
+      flex: none;
+      width: .45rem;
+      height: .45rem;
+      margin: -.25rem 0 0 .5rem;
+      border-right: 2px solid currentColor;
+      border-bottom: 2px solid currentColor;
+      transform: rotate(45deg);
+    }
+
+    .filter-field[open] summary::after {
+      margin-top: .25rem;
+      transform: rotate(225deg);
     }
 
     .filter-field .filter-status {
@@ -131,7 +170,7 @@
       outline: 2px solid #e0b47755;
     }
 
-    button {
+    button, .filter-field summary {
       border: 0;
       border-radius: 999px;
       background: #d79b5e;
@@ -142,7 +181,7 @@
       padding: .85rem 1.3rem;
     }
 
-    button:hover {
+    button:hover, .filter-field summary:hover {
       background: #e9b879;
     }
 
