@@ -15,6 +15,7 @@ from backend.domain.models import SourceCategory
 from backend.search.image_service import prepare_image_for_search
 from backend.search.index import SearchIndex, SearchMatch, search_index
 from backend.storage.sqlite import (
+    filter_values,
     filter_value_suggestions,
     random_image_rows,
     search_candidate_ids,
@@ -32,6 +33,13 @@ def get_filter_suggestions(
     prefix: Annotated[str, Query(min_length=2)],
 ) -> list[str]:
     return filter_value_suggestions(field, prefix)
+
+
+@router.get("/api/filter-options", response_model=list[str])
+def get_filter_options(
+    field: Literal["medium", "object_type"],
+) -> list[str]:
+    return filter_values(field)
 
 
 def _check_warmup_rate_limit(request: Request, timestamps: deque, kind: str) -> None:
@@ -71,14 +79,14 @@ def search(
     source_category: SourceCategory | None = None,
     date_from: Annotated[int | None, Query(ge=1, le=9999)] = None,
     date_to: Annotated[int | None, Query(ge=1, le=9999)] = None,
-    medium: str | None = None,
-    object_type: str | None = None,
+    medium: Annotated[list[str] | None, Query()] = None,
+    object_type: Annotated[list[str] | None, Query()] = None,
 ) -> list[SearchResponse]:
     if not q.strip():
         raise HTTPException(status_code=400, detail="q cannot be empty")
     _validate_date_filter(date_from, date_to)
-    normalized_medium = _normalize_metadata_filter(medium, "medium")
-    normalized_object_type = _normalize_metadata_filter(object_type, "object_type")
+    normalized_medium = _normalize_metadata_filters(medium, "medium")
+    normalized_object_type = _normalize_metadata_filters(object_type, "object_type")
 
     encoder = request.app.state.encoder
     text_embedding = encoder.get_text_embedding(encoder.model, encoder.processor, q)[0]
@@ -114,12 +122,12 @@ async def search_by_image(
     source_category: SourceCategory | None = None,
     date_from: Annotated[int | None, Query(ge=1, le=9999)] = None,
     date_to: Annotated[int | None, Query(ge=1, le=9999)] = None,
-    medium: str | None = None,
-    object_type: str | None = None,
+    medium: Annotated[list[str] | None, Query()] = None,
+    object_type: Annotated[list[str] | None, Query()] = None,
 ) -> list[SearchResponse]:
     _validate_date_filter(date_from, date_to)
-    normalized_medium = _normalize_metadata_filter(medium, "medium")
-    normalized_object_type = _normalize_metadata_filter(object_type, "object_type")
+    normalized_medium = _normalize_metadata_filters(medium, "medium")
+    normalized_object_type = _normalize_metadata_filters(object_type, "object_type")
     if not file.content_type or not file.content_type.startswith("image/"):
         raise HTTPException(
             status_code=415,
@@ -158,13 +166,19 @@ def _validate_date_filter(date_from: int | None, date_to: int | None) -> None:
         )
 
 
-def _normalize_metadata_filter(value: str | None, name: str) -> str | None:
-    if value is None:
+def _normalize_metadata_filters(
+    values: list[str] | None, name: str
+) -> list[str] | None:
+    if values is None:
         return None
-    normalized = normalize_filter_value(value)
-    if normalized is None:
-        raise HTTPException(status_code=422, detail=f"{name} must not be empty")
-    return normalized
+    normalized_values = []
+    for value in values:
+        normalized = normalize_filter_value(value)
+        if normalized is None:
+            raise HTTPException(status_code=422, detail=f"{name} must not be empty")
+        if normalized not in normalized_values:
+            normalized_values.append(normalized)
+    return normalized_values or None
 
 
 def _search_matches(
@@ -174,8 +188,8 @@ def _search_matches(
     source_category: SourceCategory | None,
     date_from: int | None,
     date_to: int | None,
-    medium: str | None,
-    object_type: str | None,
+    medium: list[str] | None,
+    object_type: list[str] | None,
 ) -> list[SearchMatch]:
     if all(
         value is None

@@ -107,6 +107,32 @@ def test_search_endpoints_filter_by_source_and_overlapping_dates(
             "/search",
             params={"q": "painting", "medium": "   "},
         )
+        multiple_values_response = client.get(
+            "/search",
+            params=[
+                ("q", "painting"),
+                ("medium", "drawing on paper"),
+                ("medium", "oil on canvas"),
+                ("object_type", "painting"),
+            ],
+        )
+        multiple_values_image_response = client.post(
+            "/search/image",
+            params=[
+                ("medium", "drawing on paper"),
+                ("medium", "oil on canvas"),
+                ("object_type", "painting"),
+            ],
+            files={"file": ("reference.png", image_bytes.getvalue(), "image/png")},
+        )
+        medium_options = client.get(
+            "/api/filter-options",
+            params={"field": "medium"},
+        )
+        object_type_options = client.get(
+            "/api/filter-options",
+            params={"field": "object_type"},
+        )
         medium_suggestions = client.get(
             "/api/filter-suggestions",
             params={"field": "medium", "prefix": "draw"},
@@ -124,6 +150,17 @@ def test_search_endpoints_filter_by_source_and_overlapping_dates(
     assert empty_response.json() == []
     assert invalid_range_response.status_code == 422
     assert invalid_medium_response.status_code == 422
+    assert {
+        item["title"] for item in multiple_values_response.json()
+    } == {"museum-range", "museum-old", "reference-range"}
+    assert {
+        item["title"] for item in multiple_values_image_response.json()
+    } == {"museum-range", "museum-old", "reference-range"}
+    assert {value.casefold() for value in medium_options.json()} == {
+        "drawing on paper",
+        "oil on canvas",
+    }
+    assert object_type_options.json() == ["Painting", "Sculpture"]
     assert medium_suggestions.status_code == 200
     assert {value.casefold() for value in medium_suggestions.json()} == {
         "drawing on paper"

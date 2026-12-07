@@ -292,6 +292,15 @@ def test_search_candidate_ids_match_category_and_overlapping_dates(
                 """
             )
         }
+        expected_multiple_medium = {
+            row["id"]
+            for row in connection.execute(
+                """
+                SELECT id FROM images
+                WHERE medium_normalized IN ('drawing on paper', 'oil on canvas')
+                """
+            )
+        }
         expected_object_type = {
             row["id"]
             for row in connection.execute(
@@ -303,14 +312,17 @@ def test_search_candidate_ids_match_category_and_overlapping_dates(
         source_category="museum", date_from=1900, date_to=1925
     ) == expected
     assert sqlite.search_candidate_ids(source_category="movie_screencaps_website") == set()
-    assert sqlite.search_candidate_ids(medium=" \tDRAWING  ON  PAPER ") == expected_medium
-    assert sqlite.search_candidate_ids(object_type="PAINTING") == expected_object_type
+    assert sqlite.search_candidate_ids(
+        medium=[" \tDRAWING  ON  PAPER ", "oil on canvas"]
+    ) == expected_multiple_medium
+    assert expected_medium <= expected_multiple_medium
+    assert sqlite.search_candidate_ids(object_type=["PAINTING"]) == expected_object_type
     assert sqlite.search_candidate_ids(
         source_category="museum",
         date_from=1900,
         date_to=1925,
-        medium="drawing on paper",
-        object_type="painting",
+        medium=["drawing on paper", "oil on canvas"],
+        object_type=["painting"],
     ) == expected
 
 
@@ -324,9 +336,9 @@ def test_search_candidate_ids_reject_reversed_year_bounds(tmp_path, monkeypatch)
 
 def test_search_candidate_ids_reject_empty_metadata_filters():
     with pytest.raises(ValueError, match="medium must not be empty"):
-        sqlite.search_candidate_ids(medium=" \t ")
+        sqlite.search_candidate_ids(medium=[" \t "])
     with pytest.raises(ValueError, match="object_type must not be empty"):
-        sqlite.search_candidate_ids(object_type=" ")
+        sqlite.search_candidate_ids(object_type=[" "])
 
 
 def test_init_db_repairs_embedding_dimension_metadata(tmp_path, monkeypatch):

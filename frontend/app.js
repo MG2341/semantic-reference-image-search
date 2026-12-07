@@ -18,7 +18,9 @@ const UI_TEXT = Object.freeze({
   fromYearLabel: "From year",
   toYearLabel: "To year",
   invalidDateFilter: "Use years from 1 to 9999, with From year no later than To year.",
-  filterSuggestionsFailed: "Could not load filter suggestions. You can still enter a full value.",
+  filterOptionsFailed: "Could not load filter options. Please try again later.",
+  noFilterOptions: "No options available",
+  multiSelectHelp: "Use Ctrl (Windows/Linux) or Command (Mac) to select multiple options.",
   examplesLabel: "Example searches",
   examplesPrompt: "Try:",
   stormySeaExample: "a stormy sea at night",
@@ -90,9 +92,7 @@ const sourceCategoryInput = document.querySelector("#source-category");
 const dateFromInput = document.querySelector("#date-from");
 const dateToInput = document.querySelector("#date-to");
 const mediumInput = document.querySelector("#medium-filter");
-const mediumOptions = document.querySelector("#medium-options");
 const objectTypeInput = document.querySelector("#object-type-filter");
-const objectTypeOptions = document.querySelector("#object-type-options");
 const imageSearchButton = document.querySelector("#image-search-button");
 const imageInput = document.querySelector("#image-input");
 const textWarmup = document.querySelector("#text-warmup");
@@ -396,46 +396,47 @@ function addSearchFilters(params) {
   }
   if (dateFromInput.value) params.set("date_from", dateFromInput.value);
   if (dateToInput.value) params.set("date_to", dateToInput.value);
-  if (mediumInput.value.trim()) params.set("medium", mediumInput.value.trim());
-  if (objectTypeInput.value.trim()) {
-    params.set("object_type", objectTypeInput.value.trim());
+  for (const option of mediumInput.selectedOptions) {
+    params.append("medium", option.value);
+  }
+  for (const option of objectTypeInput.selectedOptions) {
+    params.append("object_type", option.value);
   }
 }
 
-function configureFilterSuggestions(input, datalist, field) {
-  let debounceTimer;
-  let requestSequence = 0;
-  input.addEventListener("input", () => {
-    clearTimeout(debounceTimer);
-    const prefix = input.value.trim();
-    const currentRequest = ++requestSequence;
-    datalist.replaceChildren();
-    if (prefix.length < 2) {
-      return;
-    }
-    debounceTimer = setTimeout(async () => {
-      const params = new URLSearchParams({ field, prefix });
-      try {
-        const response = await fetch(`/api/filter-suggestions?${params}`);
-        if (!response.ok) throw new Error("Filter suggestions request failed");
-        const suggestions = await response.json();
-        if (currentRequest !== requestSequence) return;
-        datalist.replaceChildren(...suggestions.map((suggestion) => {
-          const option = document.createElement("option");
-          option.value = suggestion;
-          return option;
-        }));
-      } catch (error) {
-        if (currentRequest !== requestSequence) return;
-        console.error("Filter suggestions failed:", error);
-        status.textContent = UI_TEXT.filterSuggestionsFailed;
-      }
-    }, 180);
-  });
+async function loadFilterOptions(select, field) {
+  const params = new URLSearchParams({ field });
+  const response = await fetch(`/api/filter-options?${params}`);
+  if (!response.ok) throw new Error(`Could not load ${field} filter options`);
+  const values = await response.json();
+  if (!Array.isArray(values) || values.some((value) => typeof value !== "string")) {
+    throw new Error(`Invalid ${field} filter options response`);
+  }
+  if (values.length === 0) {
+    const option = document.createElement("option");
+    option.textContent = UI_TEXT.noFilterOptions;
+    option.disabled = true;
+    select.replaceChildren(option);
+    return;
+  }
+  const options = document.createDocumentFragment();
+  for (const value of values) {
+    const option = document.createElement("option");
+    option.value = value;
+    option.textContent = value;
+    options.append(option);
+  }
+  select.replaceChildren(options);
+  select.disabled = false;
 }
 
-configureFilterSuggestions(mediumInput, mediumOptions, "medium");
-configureFilterSuggestions(objectTypeInput, objectTypeOptions, "object_type");
+Promise.all([
+  loadFilterOptions(mediumInput, "medium"),
+  loadFilterOptions(objectTypeInput, "object_type"),
+]).catch((error) => {
+  console.error("Filter options failed:", error);
+  status.textContent = UI_TEXT.filterOptionsFailed;
+});
 
 function searchFiltersAreValid() {
   if (!dateFromInput.checkValidity() || !dateToInput.checkValidity()) {

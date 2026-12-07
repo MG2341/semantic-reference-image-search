@@ -340,17 +340,19 @@ Search accepts optional `source_category`, `date_from`, `date_to`, `medium`, and
 `object_type` query parameters. Date bounds are inclusive and match artworks
 whose normalized date interval overlaps the requested interval; records with
 unrecognized dates are excluded when a date filter is used. Medium and object
-type filters match the complete normalized value: capitalization and repeated
-whitespace are ignored, but different phrases are not treated as synonyms.
-The UI provides typeahead suggestions for available values. For example:
+type filters accept repeated query parameters to match any selected value within
+that field. Values match the complete normalized database value: capitalization
+and repeated whitespace are ignored, but different phrases are not treated as
+synonyms. The UI presents available database values as multi-select options.
+For example:
 
 ```text
-GET http://127.0.0.1:8000/search?q=a+red+flower&source_category=museum&date_from=1900&date_to=1925&medium=drawing+on+paper&object_type=painting
+GET http://127.0.0.1:8000/search?q=a+red+flower&source_category=museum&date_from=1900&date_to=1925&medium=drawing+on+paper&medium=oil+on+canvas&object_type=painting&object_type=sculpture
 ```
 
 The same filters are available on `/search/image`.
-Typeahead options are available from `/api/filter-suggestions?field=medium&prefix=draw`
-or with `field=object_type`.
+Available options are returned by `/api/filter-options?field=medium` or with
+`field=object_type`.
 Each result includes the stored artwork metadata and its cosine-similarity
 score. `image_url` is the stored image URL, `thumbnail_url` is the thumbnail
 (or the image URL when no separate thumbnail is stored), and `met_page_url`

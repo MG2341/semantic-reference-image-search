@@ -71,19 +71,13 @@ def search_candidate_ids(
     source_category: SourceCategory | None = None,
     date_from: int | None = None,
     date_to: int | None = None,
-    medium: str | None = None,
-    object_type: str | None = None,
+    medium: list[str] | None = None,
+    object_type: list[str] | None = None,
 ) -> set[int] | None:
     if date_from is not None and date_to is not None and date_from > date_to:
         raise ValueError("date_from must not be later than date_to")
-    if medium is not None:
-        medium = normalize_filter_value(medium)
-        if medium is None:
-            raise ValueError("medium must not be empty")
-    if object_type is not None:
-        object_type = normalize_filter_value(object_type)
-        if object_type is None:
-            raise ValueError("object_type must not be empty")
+    medium = _normalize_filter_values(medium, "medium")
+    object_type = _normalize_filter_values(object_type, "object_type")
     if all(
         value is None
         for value in (source_category, date_from, date_to, medium, object_type)
@@ -106,11 +100,15 @@ def search_candidate_ids(
             conditions.append("date_start_year <= ?")
             parameters.append(date_to)
     if medium is not None:
-        conditions.append("medium_normalized = ?")
-        parameters.append(medium)
+        conditions.append(
+            f"medium_normalized IN ({','.join('?' for _ in medium)})"
+        )
+        parameters.extend(medium)
     if object_type is not None:
-        conditions.append("object_type_normalized = ?")
-        parameters.append(object_type)
+        conditions.append(
+            f"object_type_normalized IN ({','.join('?' for _ in object_type)})"
+        )
+        parameters.extend(object_type)
 
     with closing(get_connection()) as connection:
         rows = connection.execute(
@@ -120,16 +118,47 @@ def search_candidate_ids(
     return {int(row["id"]) for row in rows}
 
 
+def _normalize_filter_values(values: list[str] | None, name: str) -> list[str] | None:
+    if values is None:
+        return None
+    normalized_values = []
+    for value in values:
+        normalized = normalize_filter_value(value)
+        if normalized is None:
+            raise ValueError(f"{name} must not be empty")
+        if normalized not in normalized_values:
+            normalized_values.append(normalized)
+    return normalized_values or None
+
+
+def _filter_value_columns(field: Literal["medium", "object_type"]) -> tuple[str, str]:
+    if field == "medium":
+        return "medium_normalized", "medium"
+    if field == "object_type":
+        return "object_type_normalized", "object_name"
+    raise ValueError(f"Unsupported filter field: {field}")
+
+
+def filter_values(field: Literal["medium", "object_type"]) -> list[str]:
+    normalized_column, raw_column = _filter_value_columns(field)
+    with closing(get_connection()) as connection:
+        rows = connection.execute(
+            f"""
+            SELECT MIN({raw_column}) AS value
+            FROM images
+            WHERE {normalized_column} IS NOT NULL AND {normalized_column} != ''
+            GROUP BY {normalized_column}
+            ORDER BY {normalized_column}
+            """
+        ).fetchall()
+    return [str(row["value"]) for row in rows if row["value"]]
+
+
 def filter_value_suggestions(
     field: Literal["medium", "object_type"],
     prefix: str,
 ) -> list[str]:
-    if field == "medium":
-        normalized_column, raw_column = "medium_normalized", "medium"
-    elif field == "object_type":
-        normalized_column, raw_column = "object_type_normalized", "object_name"
-    else:
-        raise ValueError(f"Unsupported filter field: {field}")
+    normalized_column, raw_column = _filter_value_columns(field)
     normalized_prefix = normalize_filter_value(prefix)
     if normalized_prefix is None:
         return []

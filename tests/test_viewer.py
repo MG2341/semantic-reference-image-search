@@ -84,10 +84,14 @@ def _open_page(
             route.fulfill(content_type=content_type, body=asset.read_text(encoding="utf-8"))
         elif url.netloc == "viewer.example.test" and url.path.startswith("/api/warmup-"):
             route.fulfill(status=204)
-        elif url.netloc == "viewer.example.test" and url.path == "/api/filter-suggestions":
+        elif url.netloc == "viewer.example.test" and url.path == "/api/filter-options":
             field = parse_qs(url.query).get("field", [""])[0]
-            suggestions = ["Drawing on paper"] if field == "medium" else ["Painting"]
-            route.fulfill(json=suggestions)
+            options = (
+                ["Drawing on paper", "Oil on canvas"]
+                if field == "medium"
+                else ["Painting", "Sculpture"]
+            )
+            route.fulfill(json=options)
         elif url.netloc == "viewer.example.test" and url.path == "/gallery/random":
             body = request.post_data_json
             if random_requests is not None:
@@ -214,13 +218,11 @@ def test_search_filters_are_sent_for_text_and_image_search(page: Page):
     page.locator("#date-from").fill("1900")
     page.locator("#date-to").fill("1925")
     medium_input = page.locator("#medium-filter")
-    medium_input.fill("dr")
-    expect(page.locator("#medium-options option")).to_have_count(1)
-    medium_input.fill("Drawing on paper")
+    expect(medium_input.locator("option")).to_have_count(2)
+    medium_input.select_option(["Drawing on paper", "Oil on canvas"])
     object_type_input = page.locator("#object-type-filter")
-    object_type_input.fill("pa")
-    expect(page.locator("#object-type-options option")).to_have_count(1)
-    object_type_input.fill("Painting")
+    expect(object_type_input.locator("option")).to_have_count(2)
+    object_type_input.select_option(["Painting", "Sculpture"])
 
     page.get_by_role("button", name="a stormy sea at night").click()
     expect(page.get_by_role("button", name="View artwork: A painting")).to_be_visible()
@@ -234,8 +236,8 @@ def test_search_filters_are_sent_for_text_and_image_search(page: Page):
         "source_category": ["museum"],
         "date_from": ["1900"],
         "date_to": ["1925"],
-        "medium": ["Drawing on paper"],
-        "object_type": ["Painting"],
+        "medium": ["Drawing on paper", "Oil on canvas"],
+        "object_type": ["Painting", "Sculpture"],
     }
 
     page.locator("#image-input").set_input_files(
@@ -251,8 +253,8 @@ def test_search_filters_are_sent_for_text_and_image_search(page: Page):
         "source_category": ["museum"],
         "date_from": ["1900"],
         "date_to": ["1925"],
-        "medium": ["Drawing on paper"],
-        "object_type": ["Painting"],
+        "medium": ["Drawing on paper", "Oil on canvas"],
+        "object_type": ["Painting", "Sculpture"],
     }
 
 
