@@ -327,6 +327,7 @@ scroll the image area when zoomed in; reset returns it to its fitted size.
 Close it with the Close button, Escape, or a click outside
 the dialog. Images are loaded from their source URLs. If the stored
 image cannot be loaded, the dialog tries the thumbnail and labels it as such.
+The dialog and its controls are implemented in `frontend/artwork-viewer.js`.
 
 The model and a normalized NumPy snapshot of stored embeddings are loaded once
 during application startup. Search requests encode the query, rank the

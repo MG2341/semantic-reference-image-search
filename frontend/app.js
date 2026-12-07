@@ -1,6 +1,7 @@
 import { createGallery } from "./gallery.js";
 import { createMultiChoiceFilter } from "./filters.js";
 import { setupMultiChoiceFilter } from "./choice-filter-ui.js";
+import { createArtworkViewer } from "./artwork-viewer.js";
 
 const UI_TEXT = Object.freeze({
   pageTitle: "Semantic Reference Image Search",
@@ -94,28 +95,16 @@ const results = document.querySelector("#results");
 const resultsGrid = document.querySelector("#results-grid");
 const viewMore = document.querySelector("#view-more");
 const randomGalleryButton = document.querySelector("#random-gallery");
-const artworkDialog = document.querySelector("#artwork-dialog");
-const artworkImage = document.querySelector("#artwork-image");
-const artworkImageViewport = document.querySelector("#artwork-image-viewport");
-const artworkImageStatus = document.querySelector("#artwork-image-status");
-const artworkTitle = document.querySelector("#artwork-title");
-const artworkMetadata = document.querySelector("#artwork-metadata");
-const artworkSource = document.querySelector("#artwork-source");
-const closeArtwork = document.querySelector("#close-artwork");
-const zoomControls = document.querySelector("#artwork-zoom-controls");
-const zoomOut = document.querySelector("#artwork-zoom-out");
-const zoomIn = document.querySelector("#artwork-zoom-in");
-const zoomReset = document.querySelector("#artwork-zoom-reset");
-const zoomLevel = document.querySelector("#artwork-zoom-level");
 const PAGE_SIZE = 50;
-const MIN_ZOOM = 50;
-const MAX_ZOOM = 300;
-const ZOOM_STEP = 25;
 
+const artworkViewer = createArtworkViewer({
+  dialog: document.querySelector("#artwork-dialog"),
+  text: UI_TEXT,
+});
 const gallery = createGallery({
   container: resultsGrid,
   text: UI_TEXT,
-  onOpenArtwork: showArtwork,
+  onOpenArtwork: artworkViewer.open,
 });
 
 document.querySelectorAll("[data-text]").forEach((element) => {
@@ -124,8 +113,6 @@ document.querySelectorAll("[data-text]").forEach((element) => {
 queryInput.placeholder = UI_TEXT.queryPlaceholder;
 document.querySelector(".examples").setAttribute("aria-label", UI_TEXT.examplesLabel);
 results.setAttribute("aria-label", UI_TEXT.resultsLabel);
-zoomControls.setAttribute("aria-label", UI_TEXT.zoomControls);
-artworkImageViewport.setAttribute("aria-label", UI_TEXT.imageViewport);
 
 let selectedImage = null;
 let selectedImageUrl = null;
@@ -136,8 +123,6 @@ let remainingResults = [];
 let randomResults = false;
 const seenRandomIds = new Set();
 let searchGeneration = 0;
-let artworkGeneration = 0;
-let artworkZoom = 100;
 const mediumFilter = createMultiChoiceFilter("medium");
 setupMultiChoiceFilter({
   filter: mediumFilter,
@@ -189,114 +174,6 @@ function clearSelectedImage() {
   }
   imageInput.value = "";
   selectedFile.replaceChildren();
-}
-
-function httpUrl(value) {
-  if (typeof value !== "string" || !value.trim()) return null;
-  try {
-    const url = new URL(value);
-    return url.protocol === "https:" || url.protocol === "http:" ? url.href : null;
-  } catch (error) {
-    if (error instanceof TypeError) return null;
-    throw error;
-  }
-}
-
-function updateArtworkZoom() {
-  const ready = !artworkImage.hidden && artworkImage.naturalWidth > 0;
-  zoomLevel.textContent = UI_TEXT.zoomLevel(artworkZoom);
-  zoomOut.disabled = !ready || artworkZoom <= MIN_ZOOM;
-  zoomIn.disabled = !ready || artworkZoom >= MAX_ZOOM;
-  zoomReset.disabled = !ready || artworkZoom === 100;
-  if (!ready) return;
-
-  const fitWidth = Math.min(
-    artworkImage.naturalWidth,
-    artworkImageViewport.clientWidth,
-    artworkImage.naturalWidth * window.innerHeight * 0.65 / artworkImage.naturalHeight
-  );
-  artworkImage.style.width = `${fitWidth * artworkZoom / 100}px`;
-  artworkImage.style.maxWidth = "none";
-  artworkImage.style.maxHeight = "none";
-}
-
-function showArtwork(item) {
-  const generation = ++artworkGeneration;
-  artworkZoom = 100;
-  const title = item.title || UI_TEXT.untitled;
-  artworkTitle.textContent = title;
-  artworkMetadata.replaceChildren();
-  const details = [
-    [UI_TEXT.artistLabel, item.artist],
-    [UI_TEXT.dateLabel, item.date],
-    [UI_TEXT.museumLabel, item.museum],
-    [UI_TEXT.objectNameLabel, item.object_name],
-    [UI_TEXT.mediumLabel, item.medium],
-    [UI_TEXT.dimensionsLabel, item.dimensions],
-    [UI_TEXT.heightLabel, item.height],
-    [UI_TEXT.widthLabel, item.width],
-    [UI_TEXT.creditLineLabel, item.credit_line],
-    [UI_TEXT.departmentLabel, item.department],
-    [UI_TEXT.classificationLabel, item.classification],
-    [UI_TEXT.cultureLabel, item.culture],
-    [UI_TEXT.periodLabel, item.period],
-    [UI_TEXT.dynastyLabel, item.dynasty],
-    [UI_TEXT.reignLabel, item.reign],
-    [UI_TEXT.countryLabel, item.country],
-    [UI_TEXT.accessionNumberLabel, item.accession_number],
-    [UI_TEXT.publicDomainLabel, item.is_public_domain == null
-      ? null : item.is_public_domain ? UI_TEXT.yes : UI_TEXT.no],
-  ];
-  for (const [label, value] of details) {
-    if (value == null || value === "") continue;
-    const term = document.createElement("dt");
-    const description = document.createElement("dd");
-    term.textContent = label;
-    description.textContent = value;
-    artworkMetadata.append(term, description);
-  }
-
-  const sourceUrl = httpUrl(item.met_page_url);
-  artworkSource.hidden = !sourceUrl;
-  if (sourceUrl) artworkSource.href = sourceUrl;
-  else artworkSource.removeAttribute("href");
-
-  artworkImage.onload = null;
-  artworkImage.onerror = null;
-  artworkImage.removeAttribute("src");
-  artworkImage.hidden = true;
-  artworkImage.style.width = "";
-  artworkImage.style.maxWidth = "";
-  artworkImage.style.maxHeight = "";
-  artworkImageViewport.scrollTo(0, 0);
-  updateArtworkZoom();
-  artworkImage.alt = title;
-  const imageUrl = httpUrl(item.image_url);
-  const thumbnailUrl = httpUrl(item.thumbnail_url);
-  let showingThumbnail = !imageUrl && !!thumbnailUrl;
-  artworkImageStatus.textContent = showingThumbnail
-    ? UI_TEXT.loadingThumbnail : UI_TEXT.loadingArtwork;
-  artworkImage.onload = () => {
-    if (generation !== artworkGeneration) return;
-    artworkImage.hidden = false;
-    updateArtworkZoom();
-    artworkImageStatus.textContent = showingThumbnail ? UI_TEXT.showingThumbnail : "";
-  };
-  artworkImage.onerror = () => {
-    if (generation !== artworkGeneration) return;
-    artworkImage.hidden = true;
-    if (!showingThumbnail && thumbnailUrl && thumbnailUrl !== imageUrl) {
-      showingThumbnail = true;
-      artworkImageStatus.textContent = UI_TEXT.loadingThumbnail;
-      artworkImage.src = thumbnailUrl;
-    } else {
-      artworkImageStatus.textContent = UI_TEXT.artworkLoadFailed;
-    }
-  };
-  if (imageUrl) artworkImage.src = imageUrl;
-  else if (thumbnailUrl) artworkImage.src = thumbnailUrl;
-  else artworkImageStatus.textContent = UI_TEXT.artworkLoadFailed;
-  artworkDialog.showModal();
 }
 
 async function showResults(items, isRandom, generation) {
@@ -423,44 +300,6 @@ viewMore.addEventListener("click", async (event) => {
 });
 
 randomGalleryButton.addEventListener("click", loadRandomGallery);
-zoomOut.addEventListener("click", () => {
-  artworkZoom = Math.max(MIN_ZOOM, artworkZoom - ZOOM_STEP);
-  updateArtworkZoom();
-});
-zoomIn.addEventListener("click", () => {
-  artworkZoom = Math.min(MAX_ZOOM, artworkZoom + ZOOM_STEP);
-  updateArtworkZoom();
-});
-zoomReset.addEventListener("click", () => {
-  artworkZoom = 100;
-  updateArtworkZoom();
-});
-window.addEventListener("resize", () => {
-  if (artworkDialog.open) updateArtworkZoom();
-});
-
-closeArtwork.addEventListener("click", () => artworkDialog.close());
-artworkDialog.addEventListener("click", (event) => {
-  if (event.target !== artworkDialog) return;
-  const bounds = artworkDialog.getBoundingClientRect();
-  if (event.clientX < bounds.left || event.clientX >= bounds.right ||
-      event.clientY < bounds.top || event.clientY >= bounds.bottom) {
-    artworkDialog.close();
-  }
-});
-artworkDialog.addEventListener("keydown", (event) => {
-  if (event.key === "Escape") {
-    event.preventDefault();
-    artworkDialog.close();
-  }
-});
-artworkDialog.addEventListener("close", () => {
-  if (artworkDialog.open) return;
-  artworkGeneration += 1;
-  artworkImage.onload = null;
-  artworkImage.onerror = null;
-  artworkImage.removeAttribute("src");
-});
 
 form.addEventListener("submit", (event) => {
   event.preventDefault();

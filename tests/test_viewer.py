@@ -80,7 +80,7 @@ def _open_page(
             route.fulfill(content_type="text/html", body=PAGE_HTML.read_text(encoding="utf-8"))
         elif url.netloc == "viewer.example.test" and url.path in {
             "/static/app.js", "/static/gallery.js", "/static/filters.js",
-            "/static/choice-filter-ui.js",
+            "/static/choice-filter-ui.js", "/static/artwork-viewer.js",
             "/static/styles.css",
         }:
             asset = FRONTEND_DIR / url.path.removeprefix("/static/")
