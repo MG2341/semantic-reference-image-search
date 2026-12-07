@@ -66,6 +66,8 @@ def _open_page(
     delayed_random: list | None = None,
     random_error: bool = False,
     delayed_thumbnails: list | None = None,
+    medium_options: list[str] | None = None,
+    medium_failures: list[bool] | None = None,
 ):
     requests = []
     failed_images = failed_images or set()
@@ -77,7 +79,9 @@ def _open_page(
         if url.netloc == "viewer.example.test" and url.path == "/":
             route.fulfill(content_type="text/html", body=PAGE_HTML.read_text(encoding="utf-8"))
         elif url.netloc == "viewer.example.test" and url.path in {
-            "/static/app.js", "/static/gallery.js", "/static/styles.css"
+            "/static/app.js", "/static/gallery.js", "/static/filters.js",
+            "/static/choice-filter-ui.js", "/static/artwork-viewer.js",
+            "/static/styles.css",
         }:
             asset = FRONTEND_DIR / url.path.removeprefix("/static/")
             content_type = "text/javascript" if asset.suffix == ".js" else "text/css"
@@ -85,13 +89,10 @@ def _open_page(
         elif url.netloc == "viewer.example.test" and url.path.startswith("/api/warmup-"):
             route.fulfill(status=204)
         elif url.netloc == "viewer.example.test" and url.path == "/api/filter-options":
-            field = parse_qs(url.query).get("field", [""])[0]
-            options = (
-                ["Drawing on paper", "Oil on canvas"]
-                if field == "medium"
-                else ["Painting", "Sculpture"]
-            )
-            route.fulfill(json=options)
+            if medium_failures and medium_failures.pop(0):
+                route.fulfill(status=500)
+            else:
+                route.fulfill(json=medium_options if medium_options is not None else [])
         elif url.netloc == "viewer.example.test" and url.path == "/gallery/random":
             body = request.post_data_json
             if random_requests is not None:
@@ -212,17 +213,8 @@ def test_text_search_opens_image_details_and_restores_focus(page: Page):
     expect(card).to_be_focused()
 
 
-def test_search_filters_are_sent_for_text_and_image_search(page: Page):
+def test_search_without_selected_filters(page: Page):
     requests = _open_page(page, [_result()])
-    page.locator("#source-category").select_option("museum")
-    page.locator("#date-from").fill("1900")
-    page.locator("#date-to").fill("1925")
-    medium_input = page.locator("#medium-filter")
-    expect(medium_input.locator("option")).to_have_count(2)
-    medium_input.select_option(["Drawing on paper", "Oil on canvas"])
-    object_type_input = page.locator("#object-type-filter")
-    expect(object_type_input.locator("option")).to_have_count(2)
-    object_type_input.select_option(["Painting", "Sculpture"])
 
     page.get_by_role("button", name="a stormy sea at night").click()
     expect(page.get_by_role("button", name="View artwork: A painting")).to_be_visible()
@@ -233,41 +225,353 @@ def test_search_filters_are_sent_for_text_and_image_search(page: Page):
     assert parse_qs(urlparse(text_request).query) == {
         "q": ["a stormy sea at night"],
         "k": ["100"],
-        "source_category": ["museum"],
-        "date_from": ["1900"],
-        "date_to": ["1925"],
-        "medium": ["Drawing on paper", "Oil on canvas"],
-        "object_type": ["Painting", "Sculpture"],
     }
 
     page.locator("#image-input").set_input_files(
         {"name": "reference.png", "mimeType": "image/png", "buffer": b"test"}
     )
-    page.get_by_role("button", name="Search", exact=True).click()
+    with page.expect_response("**/search/image?*"):
+        page.get_by_role("button", name="Search", exact=True).click()
     image_request = next(
         url for method, url in requests
         if method == "POST" and urlparse(url).path == "/search/image"
     )
     assert parse_qs(urlparse(image_request).query) == {
         "k": ["100"],
-        "source_category": ["museum"],
-        "date_from": ["1900"],
-        "date_to": ["1925"],
-        "medium": ["Drawing on paper", "Oil on canvas"],
-        "object_type": ["Painting", "Sculpture"],
     }
 
 
-def test_reversed_year_filter_is_explained_without_searching(page: Page):
-    requests = _open_page(page, [_result()])
-    page.locator("#date-from").fill("1925")
-    page.locator("#date-to").fill("1900")
-    page.get_by_role("button", name="a stormy sea at night").click()
+@pytest.mark.parametrize("viewport", [
+    {"width": 1280, "height": 720},
+    {"width": 320, "height": 667},
+])
+def test_filter_buttons_are_compact_and_aligned(page: Page, viewport):
+    page.set_viewport_size(viewport)
+    _open_page(page, [], medium_options=["Oil"])
+    medium = page.locator("#medium-filter summary")
+    year = page.locator("#year-filter summary")
+    search = page.get_by_role("button", name="Search", exact=True)
+    root_font_size = page.evaluate("parseFloat(getComputedStyle(document.documentElement).fontSize)")
+    for control in (medium, year):
+        for property_name in ("backgroundColor", "color", "borderRadius", "fontWeight"):
+            assert control.evaluate("(el, property) => getComputedStyle(el)[property]", property_name) == (
+                search.evaluate("(el, property) => getComputedStyle(el)[property]", property_name)
+            )
 
-    expect(page.locator("#status")).to_have_text(
-        "Use years from 1 to 9999, with From year no later than To year."
+    def assert_aligned():
+        medium_box = medium.bounding_box()
+        year_box = year.bounding_box()
+        search_box = search.bounding_box()
+        assert medium_box is not None and year_box is not None and search_box is not None
+        assert medium_box["y"] == pytest.approx(year_box["y"], abs=1)
+        assert medium_box["height"] == pytest.approx(year_box["height"], abs=1)
+        assert medium_box["height"] == pytest.approx(2.8 * root_font_size, abs=1)
+        assert medium_box["height"] < search_box["height"]
+        assert medium_box["x"] + medium_box["width"] <= year_box["x"]
+        controls_box = page.locator(".filter-controls").bounding_box()
+        assert controls_box is not None
+        assert controls_box["width"] <= 24 * root_font_size + 1
+
+    assert_aligned()
+    medium.focus()
+    page.keyboard.press("Enter")
+    expect(page.get_by_role("checkbox", name="Oil")).to_be_checked()
+    year.click()
+    expect(page.get_by_label("From year")).to_be_visible()
+    assert_aligned()
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+
+
+def test_medium_choices_apply_to_text_and_image_searches(page: Page):
+    requests = _open_page(
+        page, [_result()], medium_options=["Oil on canvas", "Watercolor", "Charcoal"]
     )
-    assert not any(urlparse(url).path == "/search" for _, url in requests)
+    page.locator("#medium-filter-label").click()
+    expect(page.get_by_role("checkbox", name="Oil on canvas")).to_be_checked()
+    expect(page.get_by_role("checkbox", name="Watercolor")).to_be_checked()
+    expect(page.get_by_role("checkbox", name="Charcoal")).to_be_checked()
+    _search(page)
+    text_requests = [
+        url for method, url in requests
+        if method == "GET" and urlparse(url).path == "/search"
+    ]
+    assert "medium" not in parse_qs(urlparse(text_requests[-1]).query)
+
+    page.get_by_role("checkbox", name="Charcoal").uncheck()
+    expect(page.locator("#medium-filter-label")).to_have_text("Medium (2 selected)")
+    with page.expect_response("**/search?*"):
+        page.get_by_role("button", name="a stormy sea at night").click()
+    text_requests = [
+        url for method, url in requests
+        if method == "GET" and urlparse(url).path == "/search"
+    ]
+    assert parse_qs(urlparse(text_requests[-1]).query)["medium"] == ["Oil on canvas", "Watercolor"]
+
+    page.locator("#image-input").set_input_files(
+        {"name": "reference.png", "mimeType": "image/png", "buffer": b"test"}
+    )
+    with page.expect_response("**/search/image?*"):
+        page.get_by_role("button", name="Search", exact=True).click()
+    image_request = next(
+        url for method, url in requests
+        if method == "POST" and urlparse(url).path == "/search/image"
+    )
+    assert parse_qs(urlparse(image_request).query)["medium"] == ["Oil on canvas", "Watercolor"]
+
+    page.get_by_role("checkbox", name="Oil on canvas").uncheck()
+    page.get_by_role("checkbox", name="Watercolor").uncheck()
+    expect(page.locator("#medium-filter-label")).to_have_text("Medium (0 selected)")
+    search_request_count = sum(
+        urlparse(url).path in {"/search", "/search/image"} for _, url in requests
+    )
+    page.get_by_role("button", name="a stormy sea at night").click()
+    expect(page.locator("#status")).to_have_text(
+        "No matching images: select at least one medium."
+    )
+    expect(page.locator("#results-grid .card")).to_have_count(0)
+    page.locator("#image-input").set_input_files(
+        {"name": "reference.png", "mimeType": "image/png", "buffer": b"test"}
+    )
+    page.get_by_role("button", name="Search", exact=True).click()
+    expect(page.locator("#status")).to_have_text(
+        "No matching images: select at least one medium."
+    )
+    assert sum(
+        urlparse(url).path in {"/search", "/search/image"} for _, url in requests
+    ) == search_request_count
+
+    page.get_by_role("checkbox", name="Oil on canvas").check()
+    page.get_by_role("checkbox", name="Watercolor").check()
+    page.get_by_role("checkbox", name="Charcoal").check()
+    expect(page.locator("#medium-filter-label")).to_have_text("Medium")
+    with page.expect_response("**/search?*"):
+        page.get_by_role("button", name="a stormy sea at night").click()
+    text_requests = [
+        url for method, url in requests
+        if method == "GET" and urlparse(url).path == "/search"
+    ]
+    assert "medium" not in parse_qs(urlparse(text_requests[-1]).query)
+
+
+def test_medium_options_failure_can_be_retried(page: Page):
+    _open_page(page, [], medium_options=["Oil"], medium_failures=[True, False])
+    page.locator("#medium-filter-label").click()
+    expect(page.locator("#medium-filter-status")).to_have_text(
+        "Could not load medium options. Searches will not filter by medium."
+    )
+    page.get_by_role("button", name="Retry").click()
+    expect(page.get_by_role("checkbox", name="Oil")).to_be_checked()
+    expect(page.locator("#medium-filter-status")).to_be_empty()
+
+
+@pytest.mark.parametrize(("from_year", "to_year", "date_params"), [
+    ("", "", {}),
+    ("1900", "", {"date_from": ["1900"]}),
+    ("", "1925", {"date_to": ["1925"]}),
+    ("1900", "1925", {"date_from": ["1900"], "date_to": ["1925"]}),
+])
+def test_year_and_medium_apply_to_both_searches(page: Page, from_year, to_year, date_params):
+    _open_page(page, [_result()], medium_options=["Oil", "Watercolor"])
+    page.locator("#medium-filter-label").click()
+    page.get_by_role("checkbox", name="Watercolor").uncheck()
+    page.locator("#year-filter summary").click()
+    page.get_by_label("From year").fill(from_year)
+    page.get_by_label("To year").fill(to_year)
+
+    with page.expect_response("**/search?*") as response:
+        page.get_by_role("button", name="a stormy sea at night").click()
+    assert parse_qs(urlparse(response.value.url).query) == {
+        "q": ["a stormy sea at night"], "k": ["100"], "medium": ["Oil"], **date_params,
+    }
+
+    page.locator("#image-input").set_input_files(
+        {"name": "reference.png", "mimeType": "image/png", "buffer": b"test"}
+    )
+    with page.expect_response("**/search/image?*") as response:
+        page.get_by_role("button", name="Search", exact=True).click()
+    assert parse_qs(urlparse(response.value.url).query) == {
+        "k": ["100"], "medium": ["Oil"], **date_params,
+    }
+    if from_year or to_year:
+        page.get_by_label("From year").fill("")
+        page.get_by_label("To year").fill("")
+        with page.expect_response("**/search?*") as response:
+            page.get_by_role("button", name="a stormy sea at night").click()
+        assert parse_qs(urlparse(response.value.url).query) == {
+            "q": ["a stormy sea at night"], "k": ["100"], "medium": ["Oil"],
+        }
+
+
+@pytest.mark.parametrize(("from_year", "to_year", "message"), [
+    ("0", "", "Years must be whole numbers from 1 to 9999."),
+    ("", "10000", "Years must be whole numbers from 1 to 9999."),
+    ("19.5", "", "Years must be whole numbers from 1 to 9999."),
+    ("1925", "1900", "From year must not be later than to year."),
+])
+def test_invalid_years_stop_text_and_image_searches(page: Page, from_year, to_year, message):
+    requests = _open_page(page, [_result()])
+    _search(page)
+    search_request_count = sum(
+        urlparse(url).path in {"/search", "/search/image"} for _, url in requests
+    )
+    page.locator("#year-filter summary").click()
+    page.get_by_label("From year").fill(from_year)
+    page.get_by_label("To year").fill(to_year)
+    page.locator("#year-filter summary").click()
+    page.get_by_role("button", name="a stormy sea at night").click()
+    expect(page.locator("#year-filter")).to_have_attribute("open", "")
+    expect(page.locator("#year-filter-status")).to_have_text(message)
+    expect(page.locator("#status")).to_have_text(
+        "Please correct the year filter before searching."
+    )
+    expect(page.locator("#results-grid .card")).to_have_count(0)
+
+    page.locator("#image-input").set_input_files(
+        {"name": "reference.png", "mimeType": "image/png", "buffer": b"test"}
+    )
+    page.get_by_role("button", name="Search", exact=True).click()
+    expect(page.locator("#year-filter-status")).to_have_text(message)
+    assert sum(
+        urlparse(url).path in {"/search", "/search/image"} for _, url in requests
+    ) == search_request_count
+
+
+def test_choice_filter_ui_instances_keep_selections_independent(page: Page):
+    _open_page(page, [], medium_options=["Oil", "Watercolor"])
+    page.evaluate("""async () => {
+        const { createMultiChoiceFilter } = await import("/static/filters.js");
+        const { setupMultiChoiceFilter } = await import("/static/choice-filter-ui.js");
+        const root = document.createElement("details");
+        root.id = "second-filter";
+        root.innerHTML = `
+          <summary>Second filter<span data-filter-count></span></summary>
+          <p class="filter-status"></p>
+          <div class="filter-options"></div>
+          <button type="button" data-filter-retry hidden>Retry</button>`;
+        document.querySelector("#search-form").append(root);
+        setupMultiChoiceFilter({
+          filter: createMultiChoiceFilter("second"),
+          root,
+          optionsUrl: "/api/filter-options?field=medium",
+          text: {
+            loading: "Loading",
+            empty: "No options",
+            failed: "Failed",
+            selectionCount: (count, total) => ` (${count}/${total})`,
+          },
+        });
+    }""")
+    page.locator("#medium-filter-label").click()
+    page.locator("#medium-filter").get_by_role("checkbox", name="Oil").uncheck()
+    page.locator("#second-filter summary").click()
+    second = page.locator("#second-filter")
+    expect(second.get_by_role("checkbox", name="Oil")).to_be_checked()
+    second.get_by_role("checkbox", name="Watercolor").uncheck()
+    expect(page.locator("#medium-filter").get_by_role("checkbox", name="Watercolor")).to_be_checked()
+    expect(page.locator("#medium-filter-label")).to_have_text("Medium (1 selected)")
+    expect(second.locator("summary")).to_have_text("Second filter (1/2)")
+
+
+def test_choice_filter_defaults_and_empty_selection(page: Page):
+    _open_page(page, [])
+    result = page.evaluate("""async () => {
+        const { createMultiChoiceFilter } = await import("/static/filters.js");
+        const filter = createMultiChoiceFilter("example");
+        filter.setOptions(["first", "second"]);
+        const all = new URLSearchParams();
+        filter.appendTo(all);
+        const initial = filter.value;
+        filter.setValue([]);
+        const matchesNothing = filter.matchesNothing;
+        let emptyRejected = false;
+        try {
+          filter.appendTo(new URLSearchParams());
+        } catch (error) {
+          if (!(error instanceof Error)) throw error;
+          emptyRejected = true;
+        }
+        let unknownRejected = false;
+        try {
+          filter.setValue(["unknown"]);
+        } catch (error) {
+          if (!(error instanceof RangeError)) throw error;
+          unknownRejected = true;
+        }
+        return {initial, all: all.toString(), matchesNothing, emptyRejected, unknownRejected};
+    }""")
+    assert result == {
+        "initial": ["first", "second"],
+        "all": "",
+        "matchesNothing": True,
+        "emptyRejected": True,
+        "unknownRejected": True,
+    }
+
+
+def test_abstract_filter_fields_serialize_and_validate(page: Page):
+    _open_page(page, [])
+    result = page.evaluate("""async () => {
+        const { createMultiChoiceFilter, createYearRangeFilter } =
+          await import("/static/filters.js");
+        const choices = createMultiChoiceFilter("example");
+        const years = createYearRangeFilter("years", "from", "to");
+        const empty = new URLSearchParams();
+        choices.appendTo(empty);
+        years.appendTo(empty);
+        choices.setValue(["first", "second", "first"]);
+        years.setValue({from: null, to: 1925});
+        const openRange = new URLSearchParams();
+        years.appendTo(openRange);
+        years.setValue({from: 1900, to: 1925});
+        const params = new URLSearchParams();
+        choices.appendTo(params);
+        years.appendTo(params);
+        let invalidRange = false;
+        try {
+          years.setValue({from: 1925, to: 1900});
+        } catch (error) {
+          if (!(error instanceof RangeError)) throw error;
+          invalidRange = true;
+        }
+        let invalidChoice = false;
+        try {
+          choices.setValue([" "]);
+        } catch (error) {
+          if (!(error instanceof TypeError)) throw error;
+          invalidChoice = true;
+        }
+        let invalidYear = false;
+        try {
+          years.setValue({from: 0, to: null});
+        } catch (error) {
+          if (!(error instanceof RangeError)) throw error;
+          invalidYear = true;
+        }
+        return {
+          empty: empty.toString(),
+          openRange: openRange.toString(),
+          choices: params.getAll("example"),
+          from: params.get("from"),
+          to: params.get("to"),
+          invalidRange,
+          invalidChoice,
+          invalidYear,
+          remainingYears: years.value,
+          remainingChoices: choices.value,
+        };
+    }""")
+    assert result == {
+        "empty": "",
+        "openRange": "to=1925",
+        "choices": ["first", "second"],
+        "from": "1900",
+        "to": "1925",
+        "invalidRange": True,
+        "invalidChoice": True,
+        "invalidYear": True,
+        "remainingYears": {"from": 1900, "to": 1925},
+        "remainingChoices": ["first", "second"],
+    }
 
 
 @pytest.mark.parametrize("viewport", [

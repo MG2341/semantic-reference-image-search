@@ -19,38 +19,22 @@
           <input id="image-input" type="file" accept="image/*" hidden>
           <button class="search-control" type="submit" data-text="search"></button>
         </div>
-        <fieldset class="search-filters">
-          <legend data-text="filtersLabel"></legend>
-          <label class="search-filter" for="source-category">
-            <span data-text="sourceCategoryLabel"></span>
-            <select class="search-filter-control" id="source-category">
-              <option value="" data-text="allSources"></option>
-              <option value="museum" data-text="museumSource"></option>
-              <option value="reference_website" data-text="referenceWebsiteSource"></option>
-              <option value="movie_screencaps_website" data-text="movieScreencapsSource"></option>
-              <option value="other" data-text="otherSource"></option>
-              <option value="unknown" data-text="unknownSource"></option>
-            </select>
-          </label>
-          <label class="search-filter" for="date-from">
-            <span data-text="fromYearLabel"></span>
-            <input class="search-filter-control" id="date-from" type="number" min="1" max="9999" step="1">
-          </label>
-          <label class="search-filter" for="date-to">
-            <span data-text="toYearLabel"></span>
-            <input class="search-filter-control" id="date-to" type="number" min="1" max="9999" step="1">
-          </label>
-          <label class="search-filter" for="medium-filter">
-            <span data-text="mediumLabel"></span>
-            <select class="search-filter-control" id="medium-filter" multiple size="5" aria-describedby="medium-filter-help" disabled></select>
-            <small class="filter-help" id="medium-filter-help" data-text="multiSelectHelp"></small>
-          </label>
-          <label class="search-filter" for="object-type-filter">
-            <span data-text="objectNameLabel"></span>
-            <select class="search-filter-control" id="object-type-filter" multiple size="5" aria-describedby="object-type-filter-help" disabled></select>
-            <small class="filter-help" id="object-type-filter-help" data-text="multiSelectHelp"></small>
-          </label>
-        </fieldset>
+        <div class="filter-controls">
+          <details id="medium-filter" class="filter-field">
+            <summary id="medium-filter-label"><span data-text="mediumFilter"></span><span id="medium-selection-count" data-filter-count></span></summary>
+            <p id="medium-filter-status" class="filter-status" role="status" aria-live="polite"></p>
+            <div id="medium-options" class="filter-options" role="group" aria-labelledby="medium-filter-label"></div>
+            <button id="medium-filter-retry" type="button" data-filter-retry data-text="retryFilterOptions" hidden></button>
+          </details>
+          <details id="year-filter" class="filter-field">
+            <summary><span data-text="yearFilter"></span><span id="year-selection"></span></summary>
+            <div class="year-inputs">
+              <label for="year-from"><span data-text="yearFrom"></span><input id="year-from" type="text" inputmode="numeric" autocomplete="off" aria-describedby="year-filter-status"></label>
+              <label for="year-to"><span data-text="yearTo"></span><input id="year-to" type="text" inputmode="numeric" autocomplete="off" aria-describedby="year-filter-status"></label>
+            </div>
+            <p id="year-filter-status" class="filter-status" role="status" aria-live="polite"></p>
+          </details>
+        </div>
       </form>
       <div id="text-warmup" class="text-warmup" role="status" aria-live="polite"></div>
       <div id="image-warmup" class="image-warmup" role="status" aria-live="polite"></div>

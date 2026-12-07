@@ -52,6 +52,104 @@
       gap: .7rem;
     }
 
+    .filter-controls {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      align-items: start;
+      gap: .7rem;
+      margin-top: 1rem;
+      max-width: 24rem;
+    }
+
+    .filter-field {
+      min-width: 0;
+      color: #d7c6b3;
+    }
+
+    .filter-field summary {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      height: 2.8rem;
+      list-style: none;
+    }
+
+    .filter-field summary::-webkit-details-marker {
+      display: none;
+    }
+
+    .filter-field summary > span:last-of-type {
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .filter-field summary::after {
+      content: "";
+      flex: none;
+      width: .45rem;
+      height: .45rem;
+      margin: -.25rem 0 0 .5rem;
+      border-right: 2px solid currentColor;
+      border-bottom: 2px solid currentColor;
+      transform: rotate(45deg);
+    }
+
+    .filter-field[open] summary::after {
+      margin-top: .25rem;
+      transform: rotate(225deg);
+    }
+
+    .filter-field .filter-status {
+      margin: .5rem 0;
+      font-size: .9rem;
+    }
+
+    .filter-status:empty {
+      display: none;
+    }
+
+    .filter-options {
+      display: grid;
+      gap: .5rem;
+      max-height: 12rem;
+      overflow-y: auto;
+      margin-top: .5rem;
+    }
+
+    .filter-options label {
+      display: flex;
+      align-items: baseline;
+      gap: .5rem;
+      overflow-wrap: anywhere;
+    }
+
+    .filter-options input {
+      flex: none;
+      width: auto;
+      margin: 0;
+      padding: 0;
+      accent-color: #d79b5e;
+    }
+
+    .year-inputs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: .75rem;
+      margin-top: .5rem;
+    }
+
+    .year-inputs label {
+      display: grid;
+      gap: .3rem;
+      flex: 1 1 8rem;
+    }
+
+    .year-inputs input {
+      width: 100%;
+    }
+
     input {
       min-width: 0;
       flex: 1;
@@ -68,62 +166,12 @@
       height: 3.1rem;
     }
 
-    .search-filters {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
-      gap: .75rem;
-      margin: .9rem 0 0;
-      padding: .6rem .8rem .8rem;
-      border: 1px solid #66564a;
-      border-radius: .6rem;
-    }
-
-    .search-filters legend {
-      padding: 0 .4rem;
-      color: #bca995;
-    }
-
-    .search-filter {
-      display: flex;
-      flex-direction: column;
-      gap: .3rem;
-      color: #d7c6b3;
-      font-size: .9rem;
-    }
-
-    .search-filter-control {
-      min-width: 0;
-      width: 100%;
-      min-height: 2.7rem;
-      padding: .55rem .7rem;
-      border: 1px solid #66564a;
-      border-radius: .45rem;
-      background: #241f1b;
-      color: #fffaf3;
-      font: inherit;
-    }
-
     input:focus {
       border-color: #e0b477;
       outline: 2px solid #e0b47755;
     }
 
-    .search-filter-control:focus {
-      border-color: #e0b477;
-      outline: 2px solid #e0b47755;
-    }
-
-    .search-filter-control[multiple] {
-      min-height: 8rem;
-      padding: .25rem;
-    }
-
-    .filter-help {
-      color: #bca995;
-      font-size: .75rem;
-    }
-
-    button {
+    button, .filter-field summary {
       border: 0;
       border-radius: 999px;
       background: #d79b5e;
@@ -134,7 +182,12 @@
       padding: .85rem 1.3rem;
     }
 
-    button:hover {
+    .filter-field summary {
+      font-size: .9rem;
+      padding: .55rem .85rem;
+    }
+
+    button:hover, .filter-field summary:hover {
       background: #e9b879;
     }
 

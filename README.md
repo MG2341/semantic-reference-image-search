@@ -327,6 +327,7 @@ scroll the image area when zoomed in; reset returns it to its fitted size.
 Close it with the Close button, Escape, or a click outside
 the dialog. Images are loaded from their source URLs. If the stored
 image cannot be loaded, the dialog tries the thumbnail and labels it as such.
+The dialog and its controls are implemented in `frontend/artwork-viewer.js`.
 
 The model and a normalized NumPy snapshot of stored embeddings are loaded once
 during application startup. Search requests encode the query, rank the
@@ -343,8 +344,13 @@ unrecognized dates are excluded when a date filter is used. Medium and object
 type filters accept repeated query parameters to match any selected value within
 that field. Values match the complete normalized database value: capitalization
 and repeated whitespace are ignored, but different phrases are not treated as
-synonyms. The UI presents available database values as multi-select options.
-For example:
+synonyms. The viewer offers medium and year filters for text and image searches.
+All available medium values are checked by default, which leaves results
+unrestricted, including images without a known medium. Unchecking some limits
+searches to the remaining checked values; unchecking all yields no results.
+The year filter accepts either or both inclusive bounds, and the two fields
+combine with AND. The random gallery is not filtered. All filters are also
+available through the API. For example:
 
 ```text
 GET http://127.0.0.1:8000/search?q=a+red+flower&source_category=museum&date_from=1900&date_to=1925&medium=drawing+on+paper&medium=oil+on+canvas&object_type=painting&object_type=sculpture
@@ -353,6 +359,9 @@ GET http://127.0.0.1:8000/search?q=a+red+flower&source_category=museum&date_from
 The same filters are available on `/search/image`.
 Available options are returned by `/api/filter-options?field=medium` or with
 `field=object_type`.
+The frontend filter foundation in `frontend/filters.js` provides reusable
+multiple-choice and year-range fields; `frontend/choice-filter-ui.js` provides
+the reusable checkbox interface for multiple-choice fields.
 Each result includes the stored artwork metadata and its cosine-similarity
 score. `image_url` is the stored image URL, `thumbnail_url` is the thumbnail
 (or the image URL when no separate thumbnail is stored), and `met_page_url`

@@ -1,4 +1,7 @@
 import { createGallery } from "./gallery.js";
+import { createMultiChoiceFilter, createYearRangeFilter } from "./filters.js";
+import { setupMultiChoiceFilter } from "./choice-filter-ui.js";
+import { createArtworkViewer } from "./artwork-viewer.js";
 
 const UI_TEXT = Object.freeze({
   pageTitle: "Semantic Reference Image Search",
@@ -7,20 +10,19 @@ const UI_TEXT = Object.freeze({
   queryPlaceholder: "Describe an image...",
   chooseImage: "Choose image",
   search: "Search",
-  filtersLabel: "Filter results",
-  sourceCategoryLabel: "Source",
-  allSources: "All sources",
-  museumSource: "Museum",
-  referenceWebsiteSource: "Reference website",
-  movieScreencapsSource: "Movie screencaps website",
-  otherSource: "Other",
-  unknownSource: "Unknown",
-  fromYearLabel: "From year",
-  toYearLabel: "To year",
-  invalidDateFilter: "Use years from 1 to 9999, with From year no later than To year.",
-  filterOptionsFailed: "Could not load filter options. Please try again later.",
-  noFilterOptions: "No options available",
-  multiSelectHelp: "Use Ctrl (Windows/Linux) or Command (Mac) to select multiple options.",
+  mediumFilter: "Medium",
+  mediumSelectionCount: (count, total) =>
+    total === 0 || count === total ? "" : ` (${count} selected)`,
+  loadingMediumOptions: "Loading medium options...",
+  noMediumOptions: "No medium options are available.",
+  mediumOptionsFailed: "Could not load medium options. Searches will not filter by medium.",
+  yearFilter: "Year",
+  yearFrom: "From year",
+  yearTo: "To year",
+  invalidYears: "Years must be whole numbers from 1 to 9999.",
+  invalidYearOrder: "From year must not be later than to year.",
+  fixYearFilter: "Please correct the year filter before searching.",
+  retryFilterOptions: "Retry",
   examplesLabel: "Example searches",
   examplesPrompt: "Try:",
   stormySeaExample: "a stormy sea at night",
@@ -39,6 +41,7 @@ const UI_TEXT = Object.freeze({
   preparingImageSearch: "Preparing image search...",
   imageWarmupFailed: "Image search could not be prepared; it will load when you search.",
   noResults: "No matching images found. Try a different description.",
+  noMediumSelected: "No matching images: select at least one medium.",
   resultsCount: (count) => `${count} visual references`,
   defaultImageAlt: "Met collection artwork",
   thumbnailUnavailable: "Thumbnail unavailable",
@@ -88,13 +91,13 @@ document.title = UI_TEXT.pageTitle;
 
 const form = document.querySelector("#search-form");
 const queryInput = document.querySelector("#query");
-const sourceCategoryInput = document.querySelector("#source-category");
-const dateFromInput = document.querySelector("#date-from");
-const dateToInput = document.querySelector("#date-to");
-const mediumInput = document.querySelector("#medium-filter");
-const objectTypeInput = document.querySelector("#object-type-filter");
 const imageSearchButton = document.querySelector("#image-search-button");
 const imageInput = document.querySelector("#image-input");
+const yearFilterDetails = document.querySelector("#year-filter");
+const yearFrom = document.querySelector("#year-from");
+const yearTo = document.querySelector("#year-to");
+const yearFilterStatus = document.querySelector("#year-filter-status");
+const yearSelection = document.querySelector("#year-selection");
 const textWarmup = document.querySelector("#text-warmup");
 const imageWarmup = document.querySelector("#image-warmup");
 const selectedFile = document.querySelector("#selected-file");
@@ -103,28 +106,16 @@ const results = document.querySelector("#results");
 const resultsGrid = document.querySelector("#results-grid");
 const viewMore = document.querySelector("#view-more");
 const randomGalleryButton = document.querySelector("#random-gallery");
-const artworkDialog = document.querySelector("#artwork-dialog");
-const artworkImage = document.querySelector("#artwork-image");
-const artworkImageViewport = document.querySelector("#artwork-image-viewport");
-const artworkImageStatus = document.querySelector("#artwork-image-status");
-const artworkTitle = document.querySelector("#artwork-title");
-const artworkMetadata = document.querySelector("#artwork-metadata");
-const artworkSource = document.querySelector("#artwork-source");
-const closeArtwork = document.querySelector("#close-artwork");
-const zoomControls = document.querySelector("#artwork-zoom-controls");
-const zoomOut = document.querySelector("#artwork-zoom-out");
-const zoomIn = document.querySelector("#artwork-zoom-in");
-const zoomReset = document.querySelector("#artwork-zoom-reset");
-const zoomLevel = document.querySelector("#artwork-zoom-level");
 const PAGE_SIZE = 50;
-const MIN_ZOOM = 50;
-const MAX_ZOOM = 300;
-const ZOOM_STEP = 25;
 
+const artworkViewer = createArtworkViewer({
+  dialog: document.querySelector("#artwork-dialog"),
+  text: UI_TEXT,
+});
 const gallery = createGallery({
   container: resultsGrid,
   text: UI_TEXT,
-  onOpenArtwork: showArtwork,
+  onOpenArtwork: artworkViewer.open,
 });
 
 document.querySelectorAll("[data-text]").forEach((element) => {
@@ -133,8 +124,6 @@ document.querySelectorAll("[data-text]").forEach((element) => {
 queryInput.placeholder = UI_TEXT.queryPlaceholder;
 document.querySelector(".examples").setAttribute("aria-label", UI_TEXT.examplesLabel);
 results.setAttribute("aria-label", UI_TEXT.resultsLabel);
-zoomControls.setAttribute("aria-label", UI_TEXT.zoomControls);
-artworkImageViewport.setAttribute("aria-label", UI_TEXT.imageViewport);
 
 let selectedImage = null;
 let selectedImageUrl = null;
@@ -145,8 +134,54 @@ let remainingResults = [];
 let randomResults = false;
 const seenRandomIds = new Set();
 let searchGeneration = 0;
-let artworkGeneration = 0;
-let artworkZoom = 100;
+const mediumFilter = createMultiChoiceFilter("medium");
+const yearFilter = createYearRangeFilter("year", "date_from", "date_to");
+setupMultiChoiceFilter({
+  filter: mediumFilter,
+  root: document.querySelector("#medium-filter"),
+  optionsUrl: "/api/filter-options?field=medium",
+  text: {
+    loading: UI_TEXT.loadingMediumOptions,
+    empty: UI_TEXT.noMediumOptions,
+    failed: UI_TEXT.mediumOptionsFailed,
+    selectionCount: UI_TEXT.mediumSelectionCount,
+  },
+});
+
+function readYearFilter() {
+  const from = yearFrom.value.trim();
+  const to = yearTo.value.trim();
+  if ((from && !/^\d+$/.test(from)) || (to && !/^\d+$/.test(to))) {
+    yearFilterStatus.textContent = UI_TEXT.invalidYears;
+    yearFilterDetails.open = true;
+    return false;
+  }
+  const fromYear = from ? Number(from) : null;
+  const toYear = to ? Number(to) : null;
+  try {
+    yearFilter.setValue({ from: fromYear, to: toYear });
+  } catch (error) {
+    if (!(error instanceof RangeError)) throw error;
+    yearFilterStatus.textContent =
+      fromYear !== null && toYear !== null && fromYear > toYear &&
+      fromYear >= 1 && fromYear <= 9999 && toYear >= 1 && toYear <= 9999
+        ? UI_TEXT.invalidYearOrder : UI_TEXT.invalidYears;
+    yearFilterDetails.open = true;
+    return false;
+  }
+  yearFilterStatus.textContent = "";
+  return true;
+}
+
+function updateYearSelection() {
+  const from = yearFrom.value.trim();
+  const to = yearTo.value.trim();
+  yearSelection.textContent = from || to ? ` (${from || "..."} - ${to || "..."})` : "";
+  yearFilterStatus.textContent = "";
+}
+
+yearFrom.addEventListener("input", updateYearSelection);
+yearTo.addEventListener("input", updateYearSelection);
 
 function warmupTextSearch() {
   if (textWarmupStarted) return;
@@ -186,114 +221,6 @@ function clearSelectedImage() {
   }
   imageInput.value = "";
   selectedFile.replaceChildren();
-}
-
-function httpUrl(value) {
-  if (typeof value !== "string" || !value.trim()) return null;
-  try {
-    const url = new URL(value);
-    return url.protocol === "https:" || url.protocol === "http:" ? url.href : null;
-  } catch (error) {
-    if (error instanceof TypeError) return null;
-    throw error;
-  }
-}
-
-function updateArtworkZoom() {
-  const ready = !artworkImage.hidden && artworkImage.naturalWidth > 0;
-  zoomLevel.textContent = UI_TEXT.zoomLevel(artworkZoom);
-  zoomOut.disabled = !ready || artworkZoom <= MIN_ZOOM;
-  zoomIn.disabled = !ready || artworkZoom >= MAX_ZOOM;
-  zoomReset.disabled = !ready || artworkZoom === 100;
-  if (!ready) return;
-
-  const fitWidth = Math.min(
-    artworkImage.naturalWidth,
-    artworkImageViewport.clientWidth,
-    artworkImage.naturalWidth * window.innerHeight * 0.65 / artworkImage.naturalHeight
-  );
-  artworkImage.style.width = `${fitWidth * artworkZoom / 100}px`;
-  artworkImage.style.maxWidth = "none";
-  artworkImage.style.maxHeight = "none";
-}
-
-function showArtwork(item) {
-  const generation = ++artworkGeneration;
-  artworkZoom = 100;
-  const title = item.title || UI_TEXT.untitled;
-  artworkTitle.textContent = title;
-  artworkMetadata.replaceChildren();
-  const details = [
-    [UI_TEXT.artistLabel, item.artist],
-    [UI_TEXT.dateLabel, item.date],
-    [UI_TEXT.museumLabel, item.museum],
-    [UI_TEXT.objectNameLabel, item.object_name],
-    [UI_TEXT.mediumLabel, item.medium],
-    [UI_TEXT.dimensionsLabel, item.dimensions],
-    [UI_TEXT.heightLabel, item.height],
-    [UI_TEXT.widthLabel, item.width],
-    [UI_TEXT.creditLineLabel, item.credit_line],
-    [UI_TEXT.departmentLabel, item.department],
-    [UI_TEXT.classificationLabel, item.classification],
-    [UI_TEXT.cultureLabel, item.culture],
-    [UI_TEXT.periodLabel, item.period],
-    [UI_TEXT.dynastyLabel, item.dynasty],
-    [UI_TEXT.reignLabel, item.reign],
-    [UI_TEXT.countryLabel, item.country],
-    [UI_TEXT.accessionNumberLabel, item.accession_number],
-    [UI_TEXT.publicDomainLabel, item.is_public_domain == null
-      ? null : item.is_public_domain ? UI_TEXT.yes : UI_TEXT.no],
-  ];
-  for (const [label, value] of details) {
-    if (value == null || value === "") continue;
-    const term = document.createElement("dt");
-    const description = document.createElement("dd");
-    term.textContent = label;
-    description.textContent = value;
-    artworkMetadata.append(term, description);
-  }
-
-  const sourceUrl = httpUrl(item.met_page_url);
-  artworkSource.hidden = !sourceUrl;
-  if (sourceUrl) artworkSource.href = sourceUrl;
-  else artworkSource.removeAttribute("href");
-
-  artworkImage.onload = null;
-  artworkImage.onerror = null;
-  artworkImage.removeAttribute("src");
-  artworkImage.hidden = true;
-  artworkImage.style.width = "";
-  artworkImage.style.maxWidth = "";
-  artworkImage.style.maxHeight = "";
-  artworkImageViewport.scrollTo(0, 0);
-  updateArtworkZoom();
-  artworkImage.alt = title;
-  const imageUrl = httpUrl(item.image_url);
-  const thumbnailUrl = httpUrl(item.thumbnail_url);
-  let showingThumbnail = !imageUrl && !!thumbnailUrl;
-  artworkImageStatus.textContent = showingThumbnail
-    ? UI_TEXT.loadingThumbnail : UI_TEXT.loadingArtwork;
-  artworkImage.onload = () => {
-    if (generation !== artworkGeneration) return;
-    artworkImage.hidden = false;
-    updateArtworkZoom();
-    artworkImageStatus.textContent = showingThumbnail ? UI_TEXT.showingThumbnail : "";
-  };
-  artworkImage.onerror = () => {
-    if (generation !== artworkGeneration) return;
-    artworkImage.hidden = true;
-    if (!showingThumbnail && thumbnailUrl && thumbnailUrl !== imageUrl) {
-      showingThumbnail = true;
-      artworkImageStatus.textContent = UI_TEXT.loadingThumbnail;
-      artworkImage.src = thumbnailUrl;
-    } else {
-      artworkImageStatus.textContent = UI_TEXT.artworkLoadFailed;
-    }
-  };
-  if (imageUrl) artworkImage.src = imageUrl;
-  else if (thumbnailUrl) artworkImage.src = thumbnailUrl;
-  else artworkImageStatus.textContent = UI_TEXT.artworkLoadFailed;
-  artworkDialog.showModal();
 }
 
 async function showResults(items, isRandom, generation) {
@@ -347,17 +274,25 @@ async function loadRandomGallery() {
 async function runSearch(query) {
   const trimmedQuery = query.trim();
   if (!trimmedQuery) return;
-  if (!searchFiltersAreValid()) return;
+  const generation = beginSearch();
+  if (!readYearFilter()) {
+    status.textContent = UI_TEXT.fixYearFilter;
+    return;
+  }
   clearSelectedImage();
   queryInput.value = trimmedQuery;
-  const generation = beginSearch();
+  if (mediumFilter.matchesNothing) {
+    status.textContent = UI_TEXT.noMediumSelected;
+    return;
+  }
   status.textContent = UI_TEXT.searching;
   try {
     const params = new URLSearchParams({
       q: trimmedQuery,
       k: String(PAGE_SIZE * 2),
     });
-    addSearchFilters(params);
+    mediumFilter.appendTo(params);
+    yearFilter.appendTo(params);
     const response = await fetch(`/search?${params}`);
     if (!response.ok) throw new Error("Search request failed");
     const items = await response.json();
@@ -370,14 +305,22 @@ async function runSearch(query) {
 }
 
 async function runImageSearch(file) {
-  if (!searchFiltersAreValid()) return;
   const generation = beginSearch();
+  if (!readYearFilter()) {
+    status.textContent = UI_TEXT.fixYearFilter;
+    return;
+  }
+  if (mediumFilter.matchesNothing) {
+    status.textContent = UI_TEXT.noMediumSelected;
+    return;
+  }
   status.textContent = UI_TEXT.searchingByImage;
   const formData = new FormData();
   formData.append("file", file, file.name);
   try {
     const params = new URLSearchParams({ k: String(PAGE_SIZE * 2) });
-    addSearchFilters(params);
+    mediumFilter.appendTo(params);
+    yearFilter.appendTo(params);
     const response = await fetch(`/search/image?${params}`, {
       method: "POST",
       body: formData,
@@ -388,70 +331,6 @@ async function runImageSearch(file) {
   } catch (error) {
     if (generation === searchGeneration) status.textContent = UI_TEXT.imageSearchFailed;
   }
-}
-
-function addSearchFilters(params) {
-  if (sourceCategoryInput.value) {
-    params.set("source_category", sourceCategoryInput.value);
-  }
-  if (dateFromInput.value) params.set("date_from", dateFromInput.value);
-  if (dateToInput.value) params.set("date_to", dateToInput.value);
-  for (const option of mediumInput.selectedOptions) {
-    params.append("medium", option.value);
-  }
-  for (const option of objectTypeInput.selectedOptions) {
-    params.append("object_type", option.value);
-  }
-}
-
-async function loadFilterOptions(select, field) {
-  const params = new URLSearchParams({ field });
-  const response = await fetch(`/api/filter-options?${params}`);
-  if (!response.ok) throw new Error(`Could not load ${field} filter options`);
-  const values = await response.json();
-  if (!Array.isArray(values) || values.some((value) => typeof value !== "string")) {
-    throw new Error(`Invalid ${field} filter options response`);
-  }
-  if (values.length === 0) {
-    const option = document.createElement("option");
-    option.textContent = UI_TEXT.noFilterOptions;
-    option.disabled = true;
-    select.replaceChildren(option);
-    return;
-  }
-  const options = document.createDocumentFragment();
-  for (const value of values) {
-    const option = document.createElement("option");
-    option.value = value;
-    option.textContent = value;
-    options.append(option);
-  }
-  select.replaceChildren(options);
-  select.disabled = false;
-}
-
-Promise.all([
-  loadFilterOptions(mediumInput, "medium"),
-  loadFilterOptions(objectTypeInput, "object_type"),
-]).catch((error) => {
-  console.error("Filter options failed:", error);
-  status.textContent = UI_TEXT.filterOptionsFailed;
-});
-
-function searchFiltersAreValid() {
-  if (!dateFromInput.checkValidity() || !dateToInput.checkValidity()) {
-    status.textContent = UI_TEXT.invalidDateFilter;
-    return false;
-  }
-  if (
-    dateFromInput.value &&
-    dateToInput.value &&
-    Number(dateFromInput.value) > Number(dateToInput.value)
-  ) {
-    status.textContent = UI_TEXT.invalidDateFilter;
-    return false;
-  }
-  return true;
 }
 
 viewMore.addEventListener("click", async (event) => {
@@ -478,44 +357,6 @@ viewMore.addEventListener("click", async (event) => {
 });
 
 randomGalleryButton.addEventListener("click", loadRandomGallery);
-zoomOut.addEventListener("click", () => {
-  artworkZoom = Math.max(MIN_ZOOM, artworkZoom - ZOOM_STEP);
-  updateArtworkZoom();
-});
-zoomIn.addEventListener("click", () => {
-  artworkZoom = Math.min(MAX_ZOOM, artworkZoom + ZOOM_STEP);
-  updateArtworkZoom();
-});
-zoomReset.addEventListener("click", () => {
-  artworkZoom = 100;
-  updateArtworkZoom();
-});
-window.addEventListener("resize", () => {
-  if (artworkDialog.open) updateArtworkZoom();
-});
-
-closeArtwork.addEventListener("click", () => artworkDialog.close());
-artworkDialog.addEventListener("click", (event) => {
-  if (event.target !== artworkDialog) return;
-  const bounds = artworkDialog.getBoundingClientRect();
-  if (event.clientX < bounds.left || event.clientX >= bounds.right ||
-      event.clientY < bounds.top || event.clientY >= bounds.bottom) {
-    artworkDialog.close();
-  }
-});
-artworkDialog.addEventListener("keydown", (event) => {
-  if (event.key === "Escape") {
-    event.preventDefault();
-    artworkDialog.close();
-  }
-});
-artworkDialog.addEventListener("close", () => {
-  if (artworkDialog.open) return;
-  artworkGeneration += 1;
-  artworkImage.onload = null;
-  artworkImage.onerror = null;
-  artworkImage.removeAttribute("src");
-});
 
 form.addEventListener("submit", (event) => {
   event.preventDefault();
