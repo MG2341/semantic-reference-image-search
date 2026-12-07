@@ -99,7 +99,7 @@ jobs:
           image = encoder.get_image_embedding(encoder.model, encoder.processor, Image.new("RGB", (224, 224)))[0]
           if not search_index(text.tolist(), 1, index) or not search_index(image.tolist(), 1, index):
               raise RuntimeError("Deployment snapshot returned no search results")
-          filters = ("museum", 1900, 2000, "deployment check", "deployment check")
+          filters = ("museum", 1900, 2000, ["deployment check"], ["deployment check"])
           _search_matches(text.tolist(), 1, index, *filters)
           _search_matches(image.tolist(), 1, index, *filters)
           get_filter_suggestions("medium", "de")
