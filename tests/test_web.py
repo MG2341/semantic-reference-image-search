@@ -84,6 +84,7 @@ def test_search_endpoint_loads_resources_at_startup(monkeypatch):
         js_response = client.get("/static/app.js")
         gallery_response = client.get("/static/gallery.js")
         filters_response = client.get("/static/filters.js")
+        choice_filter_response = client.get("/static/choice-filter-ui.js")
         response = client.get("/search?q=painting&k=1")
         second_response = client.get("/search?q=painting&k=1")
         image_response = client.post(
@@ -108,6 +109,8 @@ def test_search_endpoint_loads_resources_at_startup(monkeypatch):
     assert "javascript" in gallery_response.headers["content-type"]
     assert filters_response.status_code == 200
     assert "javascript" in filters_response.headers["content-type"]
+    assert choice_filter_response.status_code == 200
+    assert "javascript" in choice_filter_response.headers["content-type"]
     assert response.status_code == 200
     assert response.json()[0] == {
         "id": 7,

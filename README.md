@@ -357,7 +357,8 @@ The same filters are available on `/search/image`.
 Available options are returned by `/api/filter-options?field=medium` or with
 `field=object_type`.
 The frontend filter foundation in `frontend/filters.js` provides reusable
-multiple-choice and year-range fields.
+multiple-choice and year-range fields; `frontend/choice-filter-ui.js` provides
+the reusable checkbox interface for multiple-choice fields.
 Each result includes the stored artwork metadata and its cosine-similarity
 score. `image_url` is the stored image URL, `thumbnail_url` is the thumbnail
 (or the image URL when no separate thumbnail is stored), and `met_page_url`

@@ -1,5 +1,6 @@
 import { createGallery } from "./gallery.js";
 import { createMultiChoiceFilter } from "./filters.js";
+import { setupMultiChoiceFilter } from "./choice-filter-ui.js";
 
 const UI_TEXT = Object.freeze({
   pageTitle: "Semantic Reference Image Search",
@@ -85,11 +86,6 @@ const form = document.querySelector("#search-form");
 const queryInput = document.querySelector("#query");
 const imageSearchButton = document.querySelector("#image-search-button");
 const imageInput = document.querySelector("#image-input");
-const mediumFilterDetails = document.querySelector("#medium-filter");
-const mediumOptions = document.querySelector("#medium-options");
-const mediumSelectionCount = document.querySelector("#medium-selection-count");
-const mediumFilterStatus = document.querySelector("#medium-filter-status");
-const mediumFilterRetry = document.querySelector("#medium-filter-retry");
 const textWarmup = document.querySelector("#text-warmup");
 const imageWarmup = document.querySelector("#image-warmup");
 const selectedFile = document.querySelector("#selected-file");
@@ -143,52 +139,17 @@ let searchGeneration = 0;
 let artworkGeneration = 0;
 let artworkZoom = 100;
 const mediumFilter = createMultiChoiceFilter("medium");
-let mediumOptionsLoaded = false;
-let mediumOptionsLoading = false;
-
-async function loadMediumOptions() {
-  if (mediumOptionsLoaded || mediumOptionsLoading) return;
-  mediumOptionsLoading = true;
-  mediumFilterRetry.hidden = true;
-  mediumFilterStatus.textContent = UI_TEXT.loadingMediumOptions;
-  try {
-    const response = await fetch("/api/filter-options?field=medium");
-    if (!response.ok) throw new Error("Medium options request failed");
-    const options = await response.json();
-    if (!Array.isArray(options) ||
-        options.some((option) => typeof option !== "string" || !option.trim())) {
-      throw new Error("Invalid medium options response");
-    }
-    mediumFilter.setOptions(options);
-    const labels = document.createDocumentFragment();
-    const labelsCount = mediumFilter.value.length;
-    for (const option of mediumFilter.value) {
-      const label = document.createElement("label");
-      const checkbox = document.createElement("input");
-      checkbox.type = "checkbox";
-      checkbox.value = option;
-      checkbox.checked = true;
-      checkbox.addEventListener("change", () => {
-        const selected = mediumFilter.value.filter((value) => value !== option);
-        if (checkbox.checked) selected.push(option);
-        mediumFilter.setValue(selected);
-        mediumSelectionCount.textContent =
-          UI_TEXT.mediumSelectionCount(mediumFilter.value.length, labelsCount);
-      });
-      label.append(checkbox, document.createTextNode(option));
-      labels.append(label);
-    }
-    mediumOptions.replaceChildren(labels);
-    mediumOptionsLoaded = true;
-    mediumFilterStatus.textContent = options.length ? "" : UI_TEXT.noMediumOptions;
-  } catch (error) {
-    console.error("Medium options failed:", error);
-    mediumFilterStatus.textContent = UI_TEXT.mediumOptionsFailed;
-    mediumFilterRetry.hidden = false;
-  } finally {
-    mediumOptionsLoading = false;
-  }
-}
+setupMultiChoiceFilter({
+  filter: mediumFilter,
+  root: document.querySelector("#medium-filter"),
+  optionsUrl: "/api/filter-options?field=medium",
+  text: {
+    loading: UI_TEXT.loadingMediumOptions,
+    empty: UI_TEXT.noMediumOptions,
+    failed: UI_TEXT.mediumOptionsFailed,
+    selectionCount: UI_TEXT.mediumSelectionCount,
+  },
+});
 
 function warmupTextSearch() {
   if (textWarmupStarted) return;
@@ -506,10 +467,6 @@ form.addEventListener("submit", (event) => {
   if (selectedImage && !queryInput.value.trim()) runImageSearch(selectedImage);
   else runSearch(queryInput.value);
 });
-mediumFilterDetails.addEventListener("toggle", () => {
-  if (mediumFilterDetails.open) loadMediumOptions();
-});
-mediumFilterRetry.addEventListener("click", loadMediumOptions);
 imageSearchButton.addEventListener("click", () => {
   warmupImageSearch();
   imageInput.click();

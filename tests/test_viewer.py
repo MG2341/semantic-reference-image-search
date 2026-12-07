@@ -80,6 +80,7 @@ def _open_page(
             route.fulfill(content_type="text/html", body=PAGE_HTML.read_text(encoding="utf-8"))
         elif url.netloc == "viewer.example.test" and url.path in {
             "/static/app.js", "/static/gallery.js", "/static/filters.js",
+            "/static/choice-filter-ui.js",
             "/static/styles.css",
         }:
             asset = FRONTEND_DIR / url.path.removeprefix("/static/")
@@ -320,6 +321,42 @@ def test_medium_options_failure_can_be_retried(page: Page):
     page.get_by_role("button", name="Retry").click()
     expect(page.get_by_role("checkbox", name="Oil")).to_be_checked()
     expect(page.locator("#medium-filter-status")).to_be_empty()
+
+
+def test_choice_filter_ui_instances_keep_selections_independent(page: Page):
+    _open_page(page, [], medium_options=["Oil", "Watercolor"])
+    page.evaluate("""async () => {
+        const { createMultiChoiceFilter } = await import("/static/filters.js");
+        const { setupMultiChoiceFilter } = await import("/static/choice-filter-ui.js");
+        const root = document.createElement("details");
+        root.id = "second-filter";
+        root.innerHTML = `
+          <summary>Second filter<span data-filter-count></span></summary>
+          <p class="filter-status"></p>
+          <div class="filter-options"></div>
+          <button type="button" data-filter-retry hidden>Retry</button>`;
+        document.querySelector("#search-form").append(root);
+        setupMultiChoiceFilter({
+          filter: createMultiChoiceFilter("second"),
+          root,
+          optionsUrl: "/api/filter-options?field=medium",
+          text: {
+            loading: "Loading",
+            empty: "No options",
+            failed: "Failed",
+            selectionCount: (count, total) => ` (${count}/${total})`,
+          },
+        });
+    }""")
+    page.locator("#medium-filter-label").click()
+    page.locator("#medium-filter").get_by_role("checkbox", name="Oil").uncheck()
+    page.locator("#second-filter summary").click()
+    second = page.locator("#second-filter")
+    expect(second.get_by_role("checkbox", name="Oil")).to_be_checked()
+    second.get_by_role("checkbox", name="Watercolor").uncheck()
+    expect(page.locator("#medium-filter").get_by_role("checkbox", name="Watercolor")).to_be_checked()
+    expect(page.locator("#medium-filter-label")).to_have_text("Medium (1 selected)")
+    expect(second.locator("summary")).to_have_text("Second filter (1/2)")
 
 
 def test_choice_filter_defaults_and_empty_selection(page: Page):
