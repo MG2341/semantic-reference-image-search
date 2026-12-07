@@ -42,13 +42,13 @@
           </label>
           <label class="search-filter" for="medium-filter">
             <span data-text="mediumLabel"></span>
-            <input class="search-filter-control" id="medium-filter" type="text" list="medium-options" autocomplete="off">
-            <datalist id="medium-options"></datalist>
+            <select class="search-filter-control" id="medium-filter" multiple size="5" aria-describedby="medium-filter-help" disabled></select>
+            <small class="filter-help" id="medium-filter-help" data-text="multiSelectHelp"></small>
           </label>
           <label class="search-filter" for="object-type-filter">
             <span data-text="objectNameLabel"></span>
-            <input class="search-filter-control" id="object-type-filter" type="text" list="object-type-options" autocomplete="off">
-            <datalist id="object-type-options"></datalist>
+            <select class="search-filter-control" id="object-type-filter" multiple size="5" aria-describedby="object-type-filter-help" disabled></select>
+            <small class="filter-help" id="object-type-filter-help" data-text="multiSelectHelp"></small>
           </label>
         </fieldset>
       </form>
