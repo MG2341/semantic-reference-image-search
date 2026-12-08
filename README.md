@@ -278,10 +278,28 @@ are classified the same way. An artwork can have multiple categories. Described
 but unrecognized media are labeled Other, while insufficient metadata is
 labeled Unknown. Classification is approximate and can be reviewed using the
 original metadata. Initializing a full database without this table changes that
-database, so back it up before running the migration.
+database, so back it up before running the migration. Existing databases and
+snapshots with an older category list must be explicitly rebuilt; initialization
+will report the mismatch rather than silently changing their classifications.
 
-The web/API medium filter still matches full descriptions until category
-filtering and snapshot support are added.
+To make a backup and rebuild categories in a **new copy** of a full database,
+stop ingestion and other database writers first, then choose new, unused paths:
+
+```powershell
+.\.venv\Scripts\python.exe rebuild_medium_categories.py --source .\data\reference_images.db --backup .\data\reference_images-backup.db --output .\data\reference_images-rebuilt.db
+```
+
+The source is opened read-only and is not replaced. The SQLite backup captures
+committed data consistently, including any WAL data; the rebuilt copy retains
+the other database contents. Both output paths must be unused. If rebuilding
+fails, the backup remains and the incomplete rebuilt copy is removed. Review
+and preserve the backup and rebuilt copy before separately deciding whether to
+switch the application to the new database. Rebuild and deploy a matching
+search snapshot separately.
+
+The web/API medium filter matches these categories rather than the original
+descriptions. Published snapshots must be regenerated from a migrated full
+database to include the category table.
 
 ## Database for deployment
 
@@ -354,18 +372,21 @@ Search accepts optional `source_category`, `date_from`, `date_to`, `medium`, and
 whose normalized date interval overlaps the requested interval; records with
 unrecognized dates are excluded when a date filter is used. Medium and object
 type filters accept repeated query parameters to match any selected value within
-that field. Values match the complete normalized database value: capitalization
-and repeated whitespace are ignored, but different phrases are not treated as
-synonyms. The viewer offers medium and year filters for text and image searches.
+that field. Medium values must be predefined category names; capitalization
+and repeated whitespace are ignored. Object type values match the complete
+normalized database value. Existing API clients passing full medium descriptions
+must switch to category names. The viewer offers medium and year filters for text
+and image searches.
 All available medium values are checked by default, which leaves results
 unrestricted, including images without a known medium. Unchecking some limits
 searches to the remaining checked values; unchecking all yields no results.
+The checkbox on the medium filter button selects or clears all its options.
 The year filter accepts either or both inclusive bounds, and the two fields
 combine with AND. The random gallery is not filtered. All filters are also
 available through the API. For example:
 
 ```text
-GET http://127.0.0.1:8000/search?q=a+red+flower&source_category=museum&date_from=1900&date_to=1925&medium=drawing+on+paper&medium=oil+on+canvas&object_type=painting&object_type=sculpture
+GET http://127.0.0.1:8000/search?q=a+red+flower&source_category=museum&date_from=1900&date_to=1925&medium=Drawing&medium=Oil+colors&object_type=painting&object_type=sculpture
 ```
 
 The same filters are available on `/search/image`.

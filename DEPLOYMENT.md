@@ -31,11 +31,11 @@ write to the image repository, deploy the existing Cloud Run service, and
 act as its runtime service account. Do not create or commit service account
 keys. A different project requires equivalent identity and permissions.
 
-The initial uploaded version, `20261201-74351-ca693a8`, predates the artwork
-filters and is incompatible with the current application. Do not deploy it.
-The filter-compatible version is `20261206-artwork-filter-fix-a7541c7`. It was
-generated from the local database and contains 74,351 image records.
-Deploying a snapshot changes the live dataset to the one it contains.
+The uploaded versions `20261201-74351-ca693a8` and
+`20261206-artwork-filter-fix-a7541c7` predate medium categories and are
+incompatible with this application. Do not deploy them with this code.
+Generate and publish a new snapshot from a migrated full database before
+deployment. Deploying a snapshot changes the live dataset to the one it contains.
 
 Publish a matching ONNX model and search snapshot to a **new**, unique version
 in the existing bucket. First generate them using the commands below if needed;

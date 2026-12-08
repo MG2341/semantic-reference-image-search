@@ -11,6 +11,7 @@ const UI_TEXT = Object.freeze({
   chooseImage: "Choose image",
   search: "Search",
   mediumFilter: "Medium",
+  selectAllFilterOptions: (name) => `Select all ${name} options`,
   mediumSelectionCount: (count, total) =>
     total === 0 || count === total ? "" : ` (${count} selected)`,
   loadingMediumOptions: "Loading medium options...",
@@ -136,11 +137,12 @@ const seenRandomIds = new Set();
 let searchGeneration = 0;
 const mediumFilter = createMultiChoiceFilter("medium");
 const yearFilter = createYearRangeFilter("year", "date_from", "date_to");
-setupMultiChoiceFilter({
+const mediumFilterUi = setupMultiChoiceFilter({
   filter: mediumFilter,
   root: document.querySelector("#medium-filter"),
   optionsUrl: "/api/filter-options?field=medium",
   text: {
+    selectAll: UI_TEXT.selectAllFilterOptions(mediumFilter.name),
     loading: UI_TEXT.loadingMediumOptions,
     empty: UI_TEXT.noMediumOptions,
     failed: UI_TEXT.mediumOptionsFailed,
@@ -275,6 +277,8 @@ async function runSearch(query) {
   const trimmedQuery = query.trim();
   if (!trimmedQuery) return;
   const generation = beginSearch();
+  await mediumFilterUi.waitForOptions();
+  if (generation !== searchGeneration) return;
   if (!readYearFilter()) {
     status.textContent = UI_TEXT.fixYearFilter;
     return;
@@ -306,6 +310,8 @@ async function runSearch(query) {
 
 async function runImageSearch(file) {
   const generation = beginSearch();
+  await mediumFilterUi.waitForOptions();
+  if (generation !== searchGeneration) return;
   if (!readYearFilter()) {
     status.textContent = UI_TEXT.fixYearFilter;
     return;
