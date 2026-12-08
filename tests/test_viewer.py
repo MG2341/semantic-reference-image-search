@@ -284,12 +284,12 @@ def test_filter_buttons_are_compact_and_aligned(page: Page, viewport):
 
 def test_medium_choices_apply_to_text_and_image_searches(page: Page):
     requests = _open_page(
-        page, [_result()], medium_options=["Oil on canvas", "Watercolor", "Charcoal"]
+        page, [_result()], medium_options=["Metal", "Textiles/Fiber", "Glass"]
     )
     page.locator("#medium-filter-label").click()
-    expect(page.get_by_role("checkbox", name="Oil on canvas")).to_be_checked()
-    expect(page.get_by_role("checkbox", name="Watercolor")).to_be_checked()
-    expect(page.get_by_role("checkbox", name="Charcoal")).to_be_checked()
+    expect(page.get_by_role("checkbox", name="Metal")).to_be_checked()
+    expect(page.get_by_role("checkbox", name="Textiles/Fiber")).to_be_checked()
+    expect(page.get_by_role("checkbox", name="Glass")).to_be_checked()
     _search(page)
     text_requests = [
         url for method, url in requests
@@ -297,7 +297,7 @@ def test_medium_choices_apply_to_text_and_image_searches(page: Page):
     ]
     assert "medium" not in parse_qs(urlparse(text_requests[-1]).query)
 
-    page.get_by_role("checkbox", name="Charcoal").uncheck()
+    page.get_by_role("checkbox", name="Glass").uncheck()
     expect(page.locator("#medium-filter-label")).to_have_text("Medium (2 selected)")
     with page.expect_response("**/search?*"):
         page.get_by_role("button", name="a stormy sea at night").click()
@@ -305,7 +305,7 @@ def test_medium_choices_apply_to_text_and_image_searches(page: Page):
         url for method, url in requests
         if method == "GET" and urlparse(url).path == "/search"
     ]
-    assert parse_qs(urlparse(text_requests[-1]).query)["medium"] == ["Oil on canvas", "Watercolor"]
+    assert parse_qs(urlparse(text_requests[-1]).query)["medium"] == ["Metal", "Textiles/Fiber"]
 
     page.locator("#image-input").set_input_files(
         {"name": "reference.png", "mimeType": "image/png", "buffer": b"test"}
@@ -316,10 +316,10 @@ def test_medium_choices_apply_to_text_and_image_searches(page: Page):
         url for method, url in requests
         if method == "POST" and urlparse(url).path == "/search/image"
     )
-    assert parse_qs(urlparse(image_request).query)["medium"] == ["Oil on canvas", "Watercolor"]
+    assert parse_qs(urlparse(image_request).query)["medium"] == ["Metal", "Textiles/Fiber"]
 
-    page.get_by_role("checkbox", name="Oil on canvas").uncheck()
-    page.get_by_role("checkbox", name="Watercolor").uncheck()
+    page.get_by_role("checkbox", name="Metal").uncheck()
+    page.get_by_role("checkbox", name="Textiles/Fiber").uncheck()
     expect(page.locator("#medium-filter-label")).to_have_text("Medium (0 selected)")
     search_request_count = sum(
         urlparse(url).path in {"/search", "/search/image"} for _, url in requests
@@ -340,9 +340,9 @@ def test_medium_choices_apply_to_text_and_image_searches(page: Page):
         urlparse(url).path in {"/search", "/search/image"} for _, url in requests
     ) == search_request_count
 
-    page.get_by_role("checkbox", name="Oil on canvas").check()
-    page.get_by_role("checkbox", name="Watercolor").check()
-    page.get_by_role("checkbox", name="Charcoal").check()
+    page.get_by_role("checkbox", name="Metal").check()
+    page.get_by_role("checkbox", name="Textiles/Fiber").check()
+    page.get_by_role("checkbox", name="Glass").check()
     expect(page.locator("#medium-filter-label")).to_have_text("Medium")
     with page.expect_response("**/search?*"):
         page.get_by_role("button", name="a stormy sea at night").click()

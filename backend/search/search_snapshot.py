@@ -12,7 +12,11 @@ import numpy as np
 
 from backend.config import MODEL_NAME, MODEL_REVISION
 from backend.search.index import SearchIndex, load_search_index_from_connection
-from backend.storage.sqlite import thumbnail_dimensions_sql
+from backend.storage.sqlite import (
+    create_medium_category_table,
+    thumbnail_dimensions_sql,
+    validate_medium_category_table,
+)
 
 _METADATA_COLUMNS = (
     "id", "title", "artist", "date", "date_start_year", "date_end_year",
@@ -34,6 +38,29 @@ def _sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
+def _validate_medium_categories(connection: sqlite3.Connection) -> None:
+    validate_medium_category_table(connection)
+    columns = {
+        row[1] for row in connection.execute("PRAGMA table_info(image_medium_categories)")
+    }
+    if not {"image_id", "category"}.issubset(columns):
+        raise ValueError(
+            "Missing medium categories; migrate the full database and rebuild the snapshot"
+        )
+    if connection.execute(
+        """
+        SELECT images.id FROM images
+        WHERE NOT EXISTS (
+            SELECT 1 FROM image_medium_categories WHERE image_id = images.id
+        )
+        LIMIT 1
+        """
+    ).fetchone() is not None:
+        raise ValueError(
+            "Incomplete medium categories; migrate the full database and rebuild the snapshot"
+        )
+
+
 def create_snapshot(database: Path, output: Path) -> None:
     output.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=output) as temporary:
@@ -43,6 +70,7 @@ def create_snapshot(database: Path, output: Path) -> None:
         with closing(sqlite3.connect(database.resolve().as_uri() + "?mode=ro", uri=True)) as source:
             source.row_factory = sqlite3.Row
             source.execute("BEGIN")
+            _validate_medium_categories(source)
             indexes = load_search_index_from_connection(source)
             columns = ", ".join(_METADATA_COLUMNS)
             source_columns = ", ".join(
@@ -62,6 +90,11 @@ def create_snapshot(database: Path, output: Path) -> None:
                 metadata.executemany(
                     f"INSERT INTO images ({columns}) VALUES ({placeholders})",
                     source.execute(f"SELECT {source_columns} FROM images"),
+                )
+                create_medium_category_table(metadata)
+                metadata.executemany(
+                    "INSERT INTO image_medium_categories (image_id, category) VALUES (?, ?)",
+                    source.execute("SELECT image_id, category FROM image_medium_categories"),
                 )
                 metadata.commit()
 
@@ -106,6 +139,10 @@ def load_snapshot(directory: Path) -> dict[int, SearchIndex]:
     for name, key in (("metadata.sqlite3", "metadata_sha256"), ("index.npz", "index_sha256")):
         if _sha256(directory / name) != manifest[key]:
             raise ValueError(f"Search snapshot checksum mismatch: {name}")
+
+    metadata_uri = (directory / "metadata.sqlite3").resolve().as_uri() + "?mode=ro"
+    with closing(sqlite3.connect(metadata_uri, uri=True)) as metadata:
+        _validate_medium_categories(metadata)
 
     indexes = {}
     with np.load(directory / "index.npz", allow_pickle=False) as arrays:

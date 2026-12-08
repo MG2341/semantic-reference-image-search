@@ -10,6 +10,11 @@ from typing import Literal
 
 from backend.config import MODEL_NAME, MODEL_REVISION, SQLITE_DB_PATH
 from backend.domain.date_range import parse_artwork_date_range
+from backend.domain.medium_categories import (
+    MEDIUM_CATEGORIES,
+    classify_medium,
+    normalize_medium_categories,
+)
 from backend.domain.metadata_normalization import normalize_filter_value
 from backend.domain.models import (
     DEFAULT_SOURCE_CATEGORY,
@@ -76,7 +81,7 @@ def search_candidate_ids(
 ) -> set[int] | None:
     if date_from is not None and date_to is not None and date_from > date_to:
         raise ValueError("date_from must not be later than date_to")
-    medium = _normalize_filter_values(medium, "medium")
+    medium = normalize_medium_categories(medium)
     object_type = _normalize_filter_values(object_type, "object_type")
     if all(
         value is None
@@ -101,7 +106,9 @@ def search_candidate_ids(
             parameters.append(date_to)
     if medium is not None:
         conditions.append(
-            f"medium_normalized IN ({','.join('?' for _ in medium)})"
+            "EXISTS (SELECT 1 FROM image_medium_categories "
+            "WHERE image_id = images.id "
+            f"AND category IN ({','.join('?' for _ in medium)}))"
         )
         parameters.extend(medium)
     if object_type is not None:
@@ -111,6 +118,8 @@ def search_candidate_ids(
         parameters.extend(object_type)
 
     with closing(get_connection()) as connection:
+        if medium is not None:
+            validate_medium_category_table(connection)
         rows = connection.execute(
             f"SELECT id FROM images WHERE {' AND '.join(conditions)}",
             parameters,
@@ -140,6 +149,8 @@ def _filter_value_columns(field: Literal["medium", "object_type"]) -> tuple[str,
 
 
 def filter_values(field: Literal["medium", "object_type"]) -> list[str]:
+    if field == "medium":
+        return list(MEDIUM_CATEGORIES)
     normalized_column, raw_column = _filter_value_columns(field)
     with closing(get_connection()) as connection:
         rows = connection.execute(
@@ -162,6 +173,12 @@ def filter_value_suggestions(
     normalized_prefix = normalize_filter_value(prefix)
     if normalized_prefix is None:
         return []
+    if field == "medium":
+        return [
+            category
+            for category in MEDIUM_CATEGORIES
+            if category.casefold().startswith(normalized_prefix)
+        ][:FILTER_SUGGESTION_LIMIT]
     escaped_prefix = (
         normalized_prefix.replace("\\", "\\\\")
         .replace("%", "\\%")
@@ -184,6 +201,11 @@ def filter_value_suggestions(
 
 def init_db() -> None:
     with closing(get_connection()) as conn:
+        if conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' "
+            "AND name = 'image_medium_categories'"
+        ).fetchone():
+            validate_medium_category_table(conn)
         conn.executescript(
             """
             CREATE TABLE IF NOT EXISTS images (
@@ -245,6 +267,7 @@ def init_db() -> None:
         _migrate_met_source_urls(conn)
         _repair_embedding_dimensions(conn)
         _migrate_legacy_embeddings(conn)
+        _ensure_medium_categories(conn)
         conn.execute("DROP VIEW IF EXISTS image_embeddings")
         conn.execute(
             """
@@ -260,6 +283,106 @@ def init_db() -> None:
             """
         )
         conn.commit()
+
+
+def _ensure_medium_categories(conn: sqlite3.Connection) -> None:
+    exists = conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?",
+        ("image_medium_categories",),
+    ).fetchone()
+    if exists:
+        validate_medium_category_table(conn)
+        return
+    conn.execute("SAVEPOINT medium_categories")
+    create_medium_category_table(conn)
+    conn.executemany(
+        "INSERT INTO image_medium_categories (image_id, category) VALUES (?, ?)",
+        (
+            (image_id, category)
+            for image_id, medium, object_name, classification in conn.execute(
+                "SELECT id, medium, object_name, classification FROM images"
+            )
+            for category in classify_medium(medium, object_name, classification)
+        ),
+    )
+    conn.execute("RELEASE SAVEPOINT medium_categories")
+
+
+def rebuild_medium_categories(conn: sqlite3.Connection) -> None:
+    if conn.in_transaction:
+        raise ValueError("Cannot rebuild medium categories inside an existing transaction")
+    extra_objects = conn.execute(
+        "SELECT name FROM sqlite_master WHERE tbl_name = 'image_medium_categories' "
+        "AND ((type = 'index' AND sql IS NOT NULL "
+        "AND name != 'idx_image_medium_categories_category') OR type = 'trigger')"
+    ).fetchall()
+    if extra_objects:
+        raise ValueError("Cannot rebuild medium categories with custom indexes or triggers")
+
+    with conn:
+        conn.execute("BEGIN IMMEDIATE")
+        conn.execute("DROP TABLE IF EXISTS image_medium_categories")
+        _ensure_medium_categories(conn)
+        validate_medium_category_table(conn)
+        if conn.execute(
+            "SELECT 1 FROM images WHERE NOT EXISTS "
+            "(SELECT 1 FROM image_medium_categories WHERE image_id = images.id) LIMIT 1"
+        ).fetchone():
+            raise ValueError("Rebuilt medium categories do not cover every image")
+        if conn.execute("PRAGMA foreign_key_check(image_medium_categories)").fetchone():
+            raise ValueError("Rebuilt medium categories contain invalid image references")
+
+
+def _medium_category_constraint() -> str:
+    allowed = ", ".join(
+        "'" + category.replace("'", "''") + "'" for category in MEDIUM_CATEGORIES
+    )
+    return f"CHECK (category IN ({allowed}))"
+
+
+def validate_medium_category_table(conn: sqlite3.Connection) -> None:
+    row = conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type = 'table' "
+        "AND name = 'image_medium_categories'"
+    ).fetchone()
+    if row is None:
+        raise ValueError("Missing medium categories; migrate the full database")
+    schema = " ".join(row[0].split())
+    if _medium_category_constraint() not in schema:
+        raise ValueError(
+            "Outdated medium categories; explicitly rebuild classifications before use"
+        )
+
+
+def create_medium_category_table(conn: sqlite3.Connection) -> None:
+    conn.execute(
+        f"""
+        CREATE TABLE image_medium_categories (
+            image_id INTEGER NOT NULL REFERENCES images(id) ON DELETE CASCADE,
+            category TEXT NOT NULL {_medium_category_constraint()},
+            PRIMARY KEY (image_id, category)
+        )
+        """
+    )
+    conn.execute(
+        "CREATE INDEX idx_image_medium_categories_category "
+        "ON image_medium_categories (category, image_id)"
+    )
+
+
+def _sync_image_medium_categories(conn: sqlite3.Connection, image_id: int) -> None:
+    row = conn.execute(
+        "SELECT medium, object_name, classification FROM images WHERE id = ?",
+        (image_id,),
+    ).fetchone()
+    if row is None:
+        raise ValueError(f"Image {image_id} does not exist")
+    categories = classify_medium(row["medium"], row["object_name"], row["classification"])
+    conn.execute("DELETE FROM image_medium_categories WHERE image_id = ?", (image_id,))
+    conn.executemany(
+        "INSERT INTO image_medium_categories (image_id, category) VALUES (?, ?)",
+        ((image_id, category) for category in categories),
+    )
 
 
 def get_scrape_progress(source: str) -> int:
@@ -644,6 +767,7 @@ def insert_embedding(
         image = conn.execute(
             "SELECT id FROM images WHERE image_url = ?", (url,)
         ).fetchone()
+        _sync_image_medium_categories(conn, image["id"])
         cursor = conn.execute(
             """
             INSERT INTO embeddings (
@@ -719,7 +843,7 @@ def update_image_metadata(
 ) -> None:
     date_start_year, date_end_year = parse_artwork_date_range(date)
     with closing(get_connection()) as conn:
-        conn.execute(
+        cursor = conn.execute(
             """
             UPDATE images
             SET source_page_url = ?,
@@ -784,4 +908,6 @@ def update_image_metadata(
                 image_id,
             ),
         )
+        if cursor.rowcount:
+            _sync_image_medium_categories(conn, image_id)
         conn.commit()

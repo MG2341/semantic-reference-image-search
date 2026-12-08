@@ -10,6 +10,7 @@ from fastapi.responses import Response
 from PIL import Image
 
 from backend.api.schemas import ArtworkResponse, RandomGalleryRequest, SearchResponse
+from backend.domain.medium_categories import normalize_medium_categories
 from backend.domain.metadata_normalization import normalize_filter_value
 from backend.domain.models import SourceCategory
 from backend.search.image_service import prepare_image_for_search
@@ -85,7 +86,7 @@ def search(
     if not q.strip():
         raise HTTPException(status_code=400, detail="q cannot be empty")
     _validate_date_filter(date_from, date_to)
-    normalized_medium = _normalize_metadata_filters(medium, "medium")
+    normalized_medium = _normalize_medium_filters(medium)
     normalized_object_type = _normalize_metadata_filters(object_type, "object_type")
 
     encoder = request.app.state.encoder
@@ -126,7 +127,7 @@ async def search_by_image(
     object_type: Annotated[list[str] | None, Query()] = None,
 ) -> list[SearchResponse]:
     _validate_date_filter(date_from, date_to)
-    normalized_medium = _normalize_metadata_filters(medium, "medium")
+    normalized_medium = _normalize_medium_filters(medium)
     normalized_object_type = _normalize_metadata_filters(object_type, "object_type")
     if not file.content_type or not file.content_type.startswith("image/"):
         raise HTTPException(
@@ -164,6 +165,13 @@ def _validate_date_filter(date_from: int | None, date_to: int | None) -> None:
             status_code=422,
             detail="date_from must not be later than date_to",
         )
+
+
+def _normalize_medium_filters(values: list[str] | None) -> list[str] | None:
+    try:
+        return normalize_medium_categories(values)
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
 
 
 def _normalize_metadata_filters(
