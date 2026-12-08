@@ -1,11 +1,15 @@
 import json
 import sqlite3
+import subprocess
+import sys
 from contextlib import closing
+from pathlib import Path
 
 import pytest
 
 from backend.ingestion.met import extract_met_metadata
 from backend.storage import sqlite
+from scripts.rebuild_medium_categories import rebuild_copy
 
 
 def test_insert_embedding_stores_json_vector(tmp_path, monkeypatch):
@@ -208,7 +212,7 @@ def test_medium_category_migration_preserves_metadata_and_is_idempotent(
             "INSERT INTO images VALUES (?, ?, ?, ?, ?, ?)",
             [
                 (1, "https://example.com/1", "https://example.com", "Watercolor and gouache", "Drawing", None),
-                (2, "https://example.com/2", "https://example.com", "Silk", None, None),
+                (2, "https://example.com/2", "https://example.com", "Fiber paper", None, None),
                 (3, "https://example.com/3", "https://example.com", None, None, None),
             ],
         )
@@ -303,6 +307,153 @@ def test_medium_category_migration_rolls_back_if_classification_fails(
         ).fetchone() is None
         assert connection.execute("SELECT medium FROM images").fetchone() == ("Oil on canvas",)
     sqlite.init_db()
+
+
+def test_outdated_medium_categories_require_explicit_rebuild(tmp_path, monkeypatch):
+    database_path = tmp_path / "outdated-medium.db"
+    monkeypatch.setattr(sqlite, "DB_PATH", database_path)
+    sqlite.init_db()
+    sqlite.insert_embedding("https://example.com/image.jpg", "Example", [1.0], medium="Bronze")
+    with sqlite3.connect(database_path) as connection:
+        connection.execute("DROP TABLE image_medium_categories")
+        connection.execute(
+            "CREATE TABLE image_medium_categories (image_id INTEGER, "
+            "category TEXT CHECK (category IN ('Other', 'Unknown')))"
+        )
+        connection.execute("INSERT INTO image_medium_categories VALUES (1, 'Other')")
+
+    with pytest.raises(ValueError, match="Outdated medium categories"):
+        sqlite.init_db()
+    with pytest.raises(ValueError, match="Outdated medium categories"):
+        sqlite.search_candidate_ids(medium=["Metal"])
+    with sqlite3.connect(database_path) as connection:
+        assert connection.execute(
+            "SELECT image_id, category FROM image_medium_categories"
+        ).fetchall() == [(1, "Other")]
+        assert connection.execute("SELECT medium FROM images").fetchone() == ("Bronze",)
+
+
+def test_rebuild_command_preserves_source_and_backs_up_committed_wal_data(
+    tmp_path, monkeypatch
+):
+    source = tmp_path / "source.db"
+    backup = tmp_path / "backup.db"
+    output = tmp_path / "rebuilt.db"
+    monkeypatch.setattr(sqlite, "DB_PATH", source)
+    sqlite.init_db()
+    sqlite.insert_embedding(
+        "https://example.com/image.jpg", "Example", [0.1, 0.2],
+        medium="Bronze and wood", object_name="Sculpture",
+    )
+    with closing(sqlite3.connect(source)) as connection:
+        connection.execute("PRAGMA journal_mode=WAL")
+        connection.execute("DROP TABLE image_medium_categories")
+        connection.execute(
+            "CREATE TABLE image_medium_categories (image_id INTEGER, "
+            "category TEXT CHECK (category IN ('Other', 'Unknown')))"
+        )
+        connection.execute("INSERT INTO image_medium_categories VALUES (1, 'Other')")
+        connection.commit()
+        original_images = connection.execute("SELECT * FROM images").fetchall()
+        original_embeddings = connection.execute("SELECT * FROM embeddings").fetchall()
+
+        script = Path(__file__).resolve().parents[1] / "rebuild_medium_categories.py"
+        result = subprocess.run(
+            [
+                sys.executable, str(script), "--source", str(source),
+                "--backup", str(backup), "--output", str(output),
+            ],
+            text=True, capture_output=True, check=True,
+        )
+        assert "1 images, 3 category rows" in result.stdout
+        assert connection.execute(
+            "SELECT image_id, category FROM image_medium_categories"
+        ).fetchall() == [(1, "Other")]
+
+    for path in (backup, output):
+        with sqlite3.connect(path) as connection:
+            assert connection.execute("SELECT * FROM images").fetchall() == original_images
+            assert connection.execute("SELECT * FROM embeddings").fetchall() == original_embeddings
+            categories = connection.execute(
+                "SELECT image_id, category FROM image_medium_categories ORDER BY category"
+            ).fetchall()
+            if path == backup:
+                assert categories == [(1, "Other")]
+            else:
+                assert categories == [(1, "Metal"), (1, "Sculpture"), (1, "Wood")]
+                sqlite.validate_medium_category_table(connection)
+
+    monkeypatch.setattr(sqlite, "DB_PATH", output)
+    assert sqlite.search_candidate_ids(medium=["Metal"]) == {1}
+    assert sqlite.search_candidate_ids(medium=["Wood"]) == {1}
+
+    with pytest.raises(FileExistsError, match="must not already exist"):
+        rebuild_copy(source, backup, output)
+    with pytest.raises(ValueError, match="must be different paths"):
+        rebuild_copy(source, source, tmp_path / "unused.db")
+    unused_backup = tmp_path / "unused-backup.db"
+    with pytest.raises(FileExistsError, match="must not already exist"):
+        rebuild_copy(source, unused_backup, output)
+    assert not unused_backup.exists()
+
+
+def test_rebuild_failure_rolls_back_and_keeps_backup(tmp_path, monkeypatch):
+    source = tmp_path / "source.db"
+    backup = tmp_path / "backup.db"
+    output = tmp_path / "rebuilt.db"
+    monkeypatch.setattr(sqlite, "DB_PATH", source)
+    sqlite.init_db()
+    sqlite.insert_embedding(
+        "https://example.com/image.jpg", "Example", [1.0], medium="Bronze"
+    )
+    with sqlite3.connect(source) as connection:
+        connection.execute("DROP TABLE image_medium_categories")
+        connection.execute(
+            "CREATE TABLE image_medium_categories (image_id INTEGER, category TEXT)"
+        )
+        connection.execute("INSERT INTO image_medium_categories VALUES (1, 'Other')")
+
+    def fail_classification(*args):
+        raise ValueError("classification failed")
+
+    monkeypatch.setattr(sqlite, "classify_medium", fail_classification)
+    with closing(sqlite3.connect(source)) as connection:
+        with pytest.raises(ValueError, match="classification failed"):
+            sqlite.rebuild_medium_categories(connection)
+        assert connection.execute(
+            "SELECT image_id, category FROM image_medium_categories"
+        ).fetchone() == (1, "Other")
+
+    with pytest.raises(ValueError, match="classification failed"):
+        rebuild_copy(source, backup, output)
+    assert backup.exists()
+    assert not output.exists()
+    for path in (source, backup):
+        with sqlite3.connect(path) as connection:
+            assert connection.execute(
+                "SELECT image_id, category FROM image_medium_categories"
+            ).fetchall() == [(1, "Other")]
+
+
+def test_rebuild_refuses_to_discard_custom_category_schema(tmp_path, monkeypatch):
+    source = tmp_path / "source.db"
+    backup = tmp_path / "backup.db"
+    output = tmp_path / "rebuilt.db"
+    monkeypatch.setattr(sqlite, "DB_PATH", source)
+    sqlite.init_db()
+    with sqlite3.connect(source) as connection:
+        connection.execute(
+            "CREATE INDEX custom_category_index ON image_medium_categories(image_id)"
+        )
+
+    with pytest.raises(ValueError, match="custom indexes or triggers"):
+        rebuild_copy(source, backup, output)
+    assert backup.exists()
+    assert not output.exists()
+    with sqlite3.connect(backup) as connection:
+        assert connection.execute(
+            "SELECT name FROM sqlite_master WHERE name = 'custom_category_index'"
+        ).fetchone() == ("custom_category_index",)
 
 
 def test_init_db_backfills_source_category_from_existing_institution(
@@ -406,8 +557,8 @@ def test_search_candidate_ids_match_category_and_overlapping_dates(
             row["id"]
             for row in connection.execute(
                 """
-                SELECT id FROM images
-                WHERE medium_normalized = 'drawing on paper'
+                SELECT image_id AS id FROM image_medium_categories
+                WHERE category = 'Drawing'
                 """
             )
         }
@@ -415,8 +566,8 @@ def test_search_candidate_ids_match_category_and_overlapping_dates(
             row["id"]
             for row in connection.execute(
                 """
-                SELECT id FROM images
-                WHERE medium_normalized IN ('drawing on paper', 'oil on canvas')
+                SELECT image_id AS id FROM image_medium_categories
+                WHERE category IN ('Drawing', 'Oil colors')
                 """
             )
         }
@@ -432,7 +583,7 @@ def test_search_candidate_ids_match_category_and_overlapping_dates(
     ) == expected
     assert sqlite.search_candidate_ids(source_category="movie_screencaps_website") == set()
     assert sqlite.search_candidate_ids(
-        medium=[" \tDRAWING  ON  PAPER ", "oil on canvas"]
+        medium=[" \tDRAWING ", "oil colors"]
     ) == expected_multiple_medium
     assert expected_medium <= expected_multiple_medium
     assert sqlite.search_candidate_ids(object_type=["PAINTING"]) == expected_object_type
@@ -440,7 +591,7 @@ def test_search_candidate_ids_match_category_and_overlapping_dates(
         source_category="museum",
         date_from=1900,
         date_to=1925,
-        medium=["drawing on paper", "oil on canvas"],
+        medium=["drawing", "oil colors"],
         object_type=["painting"],
     ) == expected
 
@@ -458,6 +609,8 @@ def test_search_candidate_ids_reject_empty_metadata_filters():
         sqlite.search_candidate_ids(medium=[" \t "])
     with pytest.raises(ValueError, match="object_type must not be empty"):
         sqlite.search_candidate_ids(object_type=[" "])
+    with pytest.raises(ValueError, match="Unknown medium category"):
+        sqlite.search_candidate_ids(medium=["oil on canvas"])
 
 
 def test_init_db_repairs_embedding_dimension_metadata(tmp_path, monkeypatch):

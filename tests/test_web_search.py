@@ -6,6 +6,7 @@ from PIL import Image
 
 import web
 from backend.bootstrap import Encoder
+from backend.domain.medium_categories import MEDIUM_CATEGORIES
 from backend.search import search_snapshot
 from backend.storage import sqlite
 from backend.search.index import load_search_index, search_index
@@ -49,6 +50,14 @@ def test_search_endpoints_filter_by_source_and_overlapping_dates(
             "DRAWING ON PAPER",
         ),
         ("museum-unknown-date", [0.95, 0.05], "museum", "n.d.", "Sculpture", None),
+        ("museum-mixed", [0.7, 0.7], "museum", "1910", "Drawing", "Watercolor and gouache"),
+        ("museum-unknown", [0.6, 0.8], "museum", "1910", "Painting", None),
+        ("museum-other", [0.5, 0.9], "museum", "1910", "Book", "Fiber paper"),
+        ("museum-metal", [0.6, 0.8], "museum", "1910", "Medal", "Bronze"),
+        ("museum-textile", [0.6, 0.8], "museum", "1910", "Textile", "Silk"),
+        ("museum-glass", [0.6, 0.8], "museum", "1910", "Vase", "Glass"),
+        ("museum-wood", [0.6, 0.8], "museum", "1910", "Furniture", "Wood"),
+        ("museum-stone", [0.6, 0.8], "museum", "1910", "Jade", "Jade"),
     ]
     for title, vector, category, date, object_type, medium in images:
         sqlite.insert_embedding(
@@ -84,7 +93,7 @@ def test_search_endpoints_filter_by_source_and_overlapping_dates(
         "source_category": "museum",
         "date_from": 1900,
         "date_to": 1925,
-        "medium": "  DRAWING   ON PAPER ",
+        "medium": "  DRAWING ",
         "object_type": "painting",
     }
 
@@ -107,20 +116,56 @@ def test_search_endpoints_filter_by_source_and_overlapping_dates(
             "/search",
             params={"q": "painting", "medium": "   "},
         )
+        unknown_medium_response = client.get(
+            "/search",
+            params={"q": "painting", "medium": "Unknown"},
+        )
+        other_medium_response = client.get(
+            "/search",
+            params={"q": "painting", "medium": "Other"},
+        )
+        material_responses = {
+            category: client.get(
+                "/search", params={"q": "painting", "medium": category}
+            )
+            for category in ("Metal", "Textiles/Fiber", "Glass", "Wood", "Stone")
+        }
+        unsupported_medium_response = client.get(
+            "/search",
+            params={"q": "painting", "medium": "oil on canvas"},
+        )
+        mixed_medium_response = client.get(
+            "/search",
+            params=[
+                ("q", "painting"),
+                ("medium", "Gouache"),
+                ("medium", "Watercolors"),
+            ],
+        )
+        mixed_medium_image_response = client.post(
+            "/search/image",
+            params=[("medium", "Gouache"), ("medium", "Watercolors")],
+            files={"file": ("reference.png", image_bytes.getvalue(), "image/png")},
+        )
+        unsupported_medium_image_response = client.post(
+            "/search/image",
+            params={"medium": "oil on canvas"},
+            files={"file": ("reference.png", image_bytes.getvalue(), "image/png")},
+        )
         multiple_values_response = client.get(
             "/search",
             params=[
                 ("q", "painting"),
-                ("medium", "drawing on paper"),
-                ("medium", "oil on canvas"),
+                ("medium", "drawing"),
+                ("medium", "oil colors"),
                 ("object_type", "painting"),
             ],
         )
         multiple_values_image_response = client.post(
             "/search/image",
             params=[
-                ("medium", "drawing on paper"),
-                ("medium", "oil on canvas"),
+                ("medium", "drawing"),
+                ("medium", "oil colors"),
                 ("object_type", "painting"),
             ],
             files={"file": ("reference.png", image_bytes.getvalue(), "image/png")},
@@ -150,21 +195,36 @@ def test_search_endpoints_filter_by_source_and_overlapping_dates(
     assert empty_response.json() == []
     assert invalid_range_response.status_code == 422
     assert invalid_medium_response.status_code == 422
+    assert unsupported_medium_response.status_code == 422
+    assert unsupported_medium_image_response.status_code == 422
+    assert [item["title"] for item in unknown_medium_response.json()] == ["museum-unknown"]
+    assert [item["title"] for item in other_medium_response.json()] == ["museum-other"]
+    assert {
+        category: [item["title"] for item in response.json()]
+        for category, response in material_responses.items()
+    } == {
+        "Metal": ["museum-metal"],
+        "Textiles/Fiber": ["museum-textile"],
+        "Glass": ["museum-glass"],
+        "Wood": ["museum-wood"],
+        "Stone": ["museum-stone"],
+    }
+    assert [item["title"] for item in mixed_medium_response.json()] == ["museum-mixed"]
+    assert [item["title"] for item in mixed_medium_image_response.json()] == ["museum-mixed"]
+    assert mixed_medium_response.json()[0]["medium"] == "Watercolor and gouache"
     assert {
         item["title"] for item in multiple_values_response.json()
     } == {"museum-range", "museum-old", "reference-range"}
     assert {
         item["title"] for item in multiple_values_image_response.json()
     } == {"museum-range", "museum-old", "reference-range"}
-    assert {value.casefold() for value in medium_options.json()} == {
-        "drawing on paper",
-        "oil on canvas",
-    }
-    assert object_type_options.json() == ["Painting", "Sculpture"]
+    assert medium_options.json() == list(MEDIUM_CATEGORIES)
+    assert object_type_options.json() == [
+        "Book", "Drawing", "Furniture", "Jade", "Medal",
+        "Painting", "Sculpture", "Textile", "Vase",
+    ]
     assert medium_suggestions.status_code == 200
-    assert {value.casefold() for value in medium_suggestions.json()} == {
-        "drawing on paper"
-    }
+    assert medium_suggestions.json() == ["Drawing"]
     assert object_type_suggestions.status_code == 200
     assert object_type_suggestions.json() == ["Painting"]
 
@@ -272,7 +332,7 @@ def test_snapshot_preserves_search_results_and_contains_only_metadata(
                 "SELECT name FROM sqlite_master WHERE type = 'table'"
             )
         }
-    assert tables == {"images"}
+    assert tables == {"images", "image_medium_categories"}
 
 
 @pytest.mark.parametrize("snapshot", [False, True])
