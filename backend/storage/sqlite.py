@@ -78,14 +78,24 @@ def search_candidate_ids(
     date_to: int | None = None,
     medium: list[str] | None = None,
     object_type: list[str] | None = None,
+    source_institution: list[str] | None = None,
 ) -> set[int] | None:
     if date_from is not None and date_to is not None and date_from > date_to:
         raise ValueError("date_from must not be later than date_to")
     medium = normalize_medium_categories(medium)
     object_type = _normalize_filter_values(object_type, "object_type")
+    if source_institution is not None:
+        if any(not value.strip() for value in source_institution):
+            raise ValueError("source_institution must not be empty")
+        source_institution = list(
+            dict.fromkeys(value.strip() for value in source_institution)
+        )
+        source_institution = source_institution or None
     if all(
         value is None
-        for value in (source_category, date_from, date_to, medium, object_type)
+        for value in (
+            source_category, date_from, date_to, medium, object_type, source_institution
+        )
     ):
         return None
 
@@ -94,6 +104,12 @@ def search_candidate_ids(
     if source_category is not None:
         conditions.append("source_category = ?")
         parameters.append(source_category)
+    if source_institution is not None:
+        conditions.append(
+            "COALESCE(NULLIF(TRIM(source_institution), ''), ?) "
+            f"IN ({','.join('?' for _ in source_institution)})"
+        )
+        parameters.extend([DEFAULT_SOURCE_INSTITUTION, *source_institution])
     if date_from is not None or date_to is not None:
         conditions.extend(
             ("date_start_year IS NOT NULL", "date_end_year IS NOT NULL")
@@ -148,9 +164,20 @@ def _filter_value_columns(field: Literal["medium", "object_type"]) -> tuple[str,
     raise ValueError(f"Unsupported filter field: {field}")
 
 
-def filter_values(field: Literal["medium", "object_type"]) -> list[str]:
+def filter_values(field: Literal["medium", "object_type", "source_institution"]) -> list[str]:
     if field == "medium":
         return list(MEDIUM_CATEGORIES)
+    if field == "source_institution":
+        with closing(get_connection()) as connection:
+            rows = connection.execute(
+                """
+                SELECT DISTINCT COALESCE(NULLIF(TRIM(source_institution), ''), ?) AS value
+                FROM images
+                ORDER BY value COLLATE NOCASE
+                """,
+                (DEFAULT_SOURCE_INSTITUTION,),
+            ).fetchall()
+        return [str(row["value"]) for row in rows]
     normalized_column, raw_column = _filter_value_columns(field)
     with closing(get_connection()) as connection:
         rows = connection.execute(

@@ -367,8 +367,11 @@ in-memory vectors, and retrieve metadata for the best matches from SQLite:
 GET http://127.0.0.1:8000/search?q=a+red+flower&k=24
 ```
 
-Search accepts optional `source_category`, `date_from`, `date_to`, `medium`, and
-`object_type` query parameters. Date bounds are inclusive and match artworks
+Search accepts optional `source_category`, `source_institution`, `date_from`,
+`date_to`, `medium`, and `object_type` query parameters. `source_institution`
+accepts repeated exact source names and matches any selected source; missing or
+blank source names are grouped under `Unknown`. Combine different filters to
+restrict results further. Date bounds are inclusive and match artworks
 whose normalized date interval overlaps the requested interval; records with
 unrecognized dates are excluded when a date filter is used. Medium and object
 type filters accept repeated query parameters to match any selected value within
@@ -390,8 +393,8 @@ GET http://127.0.0.1:8000/search?q=a+red+flower&source_category=museum&date_from
 ```
 
 The same filters are available on `/search/image`.
-Available options are returned by `/api/filter-options?field=medium` or with
-`field=object_type`.
+Available options are returned by `/api/filter-options?field=medium`, or with
+`field=object_type` or `field=source_institution`.
 The frontend filter foundation in `frontend/filters.js` provides reusable
 multiple-choice and year-range fields; `frontend/choice-filter-ui.js` provides
 the reusable checkbox interface for multiple-choice fields.

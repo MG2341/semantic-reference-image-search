@@ -1,3 +1,4 @@
+from contextlib import closing
 from io import BytesIO
 
 import pytest
@@ -25,6 +26,102 @@ class _SearchEmbedding:
 def search_database(tmp_path, monkeypatch):
     monkeypatch.setattr(sqlite, "DB_PATH", tmp_path / "search.db")
     sqlite.init_db()
+
+
+@pytest.mark.parametrize("snapshot", [False, True])
+def test_search_endpoints_filter_by_multiple_institutions(
+    search_database, tmp_path, monkeypatch, snapshot
+):
+    images = [
+        ("met", "The Metropolitan Museum of Art", [0.8, 0.6], "Oil on canvas"),
+        ("whitney", "Whitney Museum of American Art", [0.9, 0.1], "Oil on canvas"),
+        ("cleveland", "Cleveland Museum of Art", [1.0, 0.0], "Drawing on paper"),
+        ("unknown", "Unknown", [0.7, 0.7], "Oil on canvas"),
+    ]
+    for title, institution, vector, medium in images:
+        sqlite.insert_embedding(
+            f"https://example.com/{title}",
+            title,
+            vector,
+            source_institution=institution,
+            source_category="museum",
+            medium=medium,
+        )
+    with closing(sqlite.get_connection()) as connection:
+        connection.execute(
+            "UPDATE images SET source_institution = '' WHERE title = 'unknown'"
+        )
+        connection.commit()
+
+    snapshot_dir = None
+    if snapshot:
+        snapshot_dir = tmp_path / "snapshot"
+        search_snapshot.create_snapshot(sqlite.DB_PATH, snapshot_dir)
+        monkeypatch.setattr(sqlite, "DB_PATH", snapshot_dir / "metadata.sqlite3")
+
+    encoder = Encoder(
+        "model",
+        "processor",
+        lambda *args: _SearchEmbedding(),
+        lambda *args: _SearchEmbedding(),
+    )
+    monkeypatch.setattr(web, "initialize_database", lambda: None)
+    monkeypatch.setattr(web, "load_encoder", lambda: encoder)
+    monkeypatch.setattr(web, "load_search_index", load_search_index)
+    monkeypatch.setattr(web, "SEARCH_SNAPSHOT_DIR", snapshot_dir)
+
+    image_bytes = BytesIO()
+    Image.new("RGB", (1, 1), color="white").save(image_bytes, format="PNG")
+    filters = [
+        ("source_institution", "The Metropolitan Museum of Art"),
+        ("source_institution", "Whitney Museum of American Art"),
+        ("medium", "Oil colors"),
+    ]
+    with TestClient(web.app) as client:
+        options = client.get(
+            "/api/filter-options", params={"field": "source_institution"}
+        )
+        text_response = client.get("/search", params=[("q", "painting"), *filters])
+        image_response = client.post(
+            "/search/image",
+            params=filters,
+            files={"file": ("reference.png", image_bytes.getvalue(), "image/png")},
+        )
+        unknown = client.get(
+            "/search", params={"q": "painting", "source_institution": "Unknown"}
+        )
+        cleveland = client.get(
+            "/search",
+            params={"q": "painting", "source_institution": "Cleveland Museum of Art"},
+        )
+        missing = client.get(
+            "/search", params={"q": "painting", "source_institution": "Missing"}
+        )
+        invalid = client.get(
+            "/search", params={"q": "painting", "source_institution": "  "}
+        )
+        invalid_image = client.post(
+            "/search/image",
+            params={"source_institution": "  "},
+            files={"file": ("reference.png", image_bytes.getvalue(), "image/png")},
+        )
+
+    assert options.status_code == 200
+    assert options.json() == [
+        "Cleveland Museum of Art",
+        "The Metropolitan Museum of Art",
+        "Unknown",
+        "Whitney Museum of American Art",
+    ]
+    for response in (text_response, image_response):
+        assert response.status_code == 200
+        assert [item["title"] for item in response.json()] == ["whitney", "met"]
+    assert [item["title"] for item in unknown.json()] == ["unknown"]
+    assert [item["title"] for item in cleveland.json()] == ["cleveland"]
+    assert missing.status_code == 200
+    assert missing.json() == []
+    assert invalid.status_code == 422
+    assert invalid_image.status_code == 422
 
 
 @pytest.mark.parametrize("snapshot", [False, True])
