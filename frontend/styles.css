@@ -80,32 +80,51 @@
     }
 
     .filter-field summary .filter-select-all {
+      appearance: none;
+      display: grid;
+      place-content: center;
       flex: none;
-      width: auto;
+      width: 1.1rem;
+      height: 1.1rem;
       margin: 0;
       padding: 0;
-      accent-color: #704013;
+      border: 1px solid #aa8d70;
+      border-radius: .3rem;
+      background: #241f1b;
       cursor: pointer;
+    }
+
+    .filter-field summary .filter-select-all:checked,
+    .filter-field summary .filter-select-all:indeterminate {
+      border-color: #d79b5e;
+      background: #d79b5e;
+    }
+
+    .filter-field summary .filter-select-all:checked::before {
+      content: "";
+      width: .45rem;
+      height: .25rem;
+      border-left: 2px solid #201711;
+      border-bottom: 2px solid #201711;
+      transform: translateY(-.05rem) rotate(-45deg);
+    }
+
+    .filter-field summary .filter-select-all:indeterminate::before {
+      content: "";
+      width: .5rem;
+      border-top: 2px solid #201711;
+    }
+
+    .filter-field summary .filter-select-all:disabled {
+      cursor: not-allowed;
+      opacity: .55;
     }
 
     .filter-field summary > span {
       min-width: 0;
-    }
-
-    .filter-field summary > span:first-of-type {
       flex: 1 1 auto;
+      text-align: center;
       overflow-wrap: anywhere;
-    }
-
-    .filter-field summary > span:empty {
-      display: none;
-    }
-
-    .filter-field summary > span:last-of-type {
-      flex: 0 1 auto;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
     }
 
     .filter-field summary::after {
@@ -497,6 +516,16 @@
 
     @media (max-width: 390px) {
       .filter-controls { gap: .35rem; }
-      .filter-field summary { height: 4.5rem; gap: .1rem; font-size: .75rem; padding: .45rem .2rem; }
+      .filter-field summary { gap: .1rem; font-size: .75rem; padding: .45rem .2rem; }
       .grid { --gallery-columns: 1; }
+    }
+
+    @media (forced-colors: active) {
+      .filter-field summary .filter-select-all {
+        appearance: auto;
+      }
+
+      .filter-field summary .filter-select-all::before {
+        content: none;
+      }
     }

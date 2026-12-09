@@ -13,8 +13,6 @@ const UI_TEXT = Object.freeze({
   mediumFilter: "Medium",
   sourceFilter: "Reference source",
   selectAllFilterOptions: (name) => `Select all ${name} options`,
-  filterSelectionCount: (count, total) =>
-    total === 0 || count === total ? "" : ` (${count} selected)`,
   loadingMediumOptions: "Loading medium options...",
   noMediumOptions: "No medium options are available.",
   mediumOptionsFailed: "Could not load medium options. Searches will not filter by medium.",
@@ -103,7 +101,6 @@ const yearFilterDetails = document.querySelector("#year-filter");
 const yearFrom = document.querySelector("#year-from");
 const yearTo = document.querySelector("#year-to");
 const yearFilterStatus = document.querySelector("#year-filter-status");
-const yearSelection = document.querySelector("#year-selection");
 const textWarmup = document.querySelector("#text-warmup");
 const imageWarmup = document.querySelector("#image-warmup");
 const selectedFile = document.querySelector("#selected-file");
@@ -152,7 +149,6 @@ const mediumFilterUi = setupMultiChoiceFilter({
     loading: UI_TEXT.loadingMediumOptions,
     empty: UI_TEXT.noMediumOptions,
     failed: UI_TEXT.mediumOptionsFailed,
-    selectionCount: UI_TEXT.filterSelectionCount,
   },
 });
 const sourceFilterUi = setupMultiChoiceFilter({
@@ -164,7 +160,6 @@ const sourceFilterUi = setupMultiChoiceFilter({
     loading: UI_TEXT.loadingSourceOptions,
     empty: UI_TEXT.noSourceOptions,
     failed: UI_TEXT.sourceOptionsFailed,
-    selectionCount: UI_TEXT.filterSelectionCount,
   },
 });
 
@@ -193,15 +188,12 @@ function readYearFilter() {
   return true;
 }
 
-function updateYearSelection() {
-  const from = yearFrom.value.trim();
-  const to = yearTo.value.trim();
-  yearSelection.textContent = from || to ? ` (${from || "..."} - ${to || "..."})` : "";
+function clearYearFilterStatus() {
   yearFilterStatus.textContent = "";
 }
 
-yearFrom.addEventListener("input", updateYearSelection);
-yearTo.addEventListener("input", updateYearSelection);
+yearFrom.addEventListener("input", clearYearFilterStatus);
+yearTo.addEventListener("input", clearYearFilterStatus);
 
 function warmupTextSearch() {
   if (textWarmupStarted) return;

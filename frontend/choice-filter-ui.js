@@ -1,6 +1,5 @@
 export function setupMultiChoiceFilter({ filter, root, optionsUrl, text }) {
   const optionsContainer = root.querySelector(".filter-options");
-  const selectionCount = root.querySelector("[data-filter-count]");
   const status = root.querySelector(".filter-status");
   const retry = root.querySelector("[data-filter-retry]");
   const selectAll = document.createElement("input");
@@ -19,7 +18,6 @@ export function setupMultiChoiceFilter({ filter, root, optionsUrl, text }) {
     selectAll.checked = choices.length > 0 && selectedCount === choices.length;
     selectAll.indeterminate = selectedCount > 0 && selectedCount < choices.length;
     selectAll.disabled = choices.length === 0;
-    selectionCount.textContent = text.selectionCount(selectedCount, choices.length);
   }
 
   selectAll.addEventListener("click", (event) => event.stopPropagation());
