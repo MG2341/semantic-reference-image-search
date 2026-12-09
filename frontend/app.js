@@ -10,11 +10,11 @@ const UI_TEXT = Object.freeze({
   queryPlaceholder: "Describe an image...",
   chooseImage: "Choose image",
   search: "Search",
+  lightMode: "Light mode",
+  darkMode: "Dark mode",
   mediumFilter: "Medium",
   sourceFilter: "Reference source",
   selectAllFilterOptions: (name) => `Select all ${name} options`,
-  filterSelectionCount: (count, total) =>
-    total === 0 || count === total ? "" : ` (${count} selected)`,
   loadingMediumOptions: "Loading medium options...",
   noMediumOptions: "No medium options are available.",
   mediumOptionsFailed: "Could not load medium options. Searches will not filter by medium.",
@@ -32,6 +32,9 @@ const UI_TEXT = Object.freeze({
   examplesPrompt: "Try:",
   stormySeaExample: "a stormy sea at night",
   blueDressExample: "portrait in a blue dress",
+  forestPathExample: "a sunlit forest path",
+  stillLifeExample: "still life with flowers and fruit",
+  rainyCityExample: "a city street in the rain",
   resultsLabel: "Visual references",
   viewMore: "View more",
   randomGallery: "Random gallery",
@@ -96,6 +99,7 @@ const UI_TEXT = Object.freeze({
 document.title = UI_TEXT.pageTitle;
 
 const form = document.querySelector("#search-form");
+const themeToggle = document.querySelector("#theme-toggle");
 const queryInput = document.querySelector("#query");
 const imageSearchButton = document.querySelector("#image-search-button");
 const imageInput = document.querySelector("#image-input");
@@ -103,7 +107,6 @@ const yearFilterDetails = document.querySelector("#year-filter");
 const yearFrom = document.querySelector("#year-from");
 const yearTo = document.querySelector("#year-to");
 const yearFilterStatus = document.querySelector("#year-filter-status");
-const yearSelection = document.querySelector("#year-selection");
 const textWarmup = document.querySelector("#text-warmup");
 const imageWarmup = document.querySelector("#image-warmup");
 const selectedFile = document.querySelector("#selected-file");
@@ -112,7 +115,7 @@ const results = document.querySelector("#results");
 const resultsGrid = document.querySelector("#results-grid");
 const viewMore = document.querySelector("#view-more");
 const randomGalleryButton = document.querySelector("#random-gallery");
-const PAGE_SIZE = 50;
+const PAGE_SIZE = 24;
 
 const artworkViewer = createArtworkViewer({
   dialog: document.querySelector("#artwork-dialog"),
@@ -130,6 +133,12 @@ document.querySelectorAll("[data-text]").forEach((element) => {
 queryInput.placeholder = UI_TEXT.queryPlaceholder;
 document.querySelector(".examples").setAttribute("aria-label", UI_TEXT.examplesLabel);
 results.setAttribute("aria-label", UI_TEXT.resultsLabel);
+
+themeToggle.addEventListener("click", () => {
+  const lightMode = document.documentElement.dataset.theme !== "light";
+  document.documentElement.dataset.theme = lightMode ? "light" : "dark";
+  themeToggle.textContent = lightMode ? UI_TEXT.darkMode : UI_TEXT.lightMode;
+});
 
 let selectedImage = null;
 let selectedImageUrl = null;
@@ -152,7 +161,6 @@ const mediumFilterUi = setupMultiChoiceFilter({
     loading: UI_TEXT.loadingMediumOptions,
     empty: UI_TEXT.noMediumOptions,
     failed: UI_TEXT.mediumOptionsFailed,
-    selectionCount: UI_TEXT.filterSelectionCount,
   },
 });
 const sourceFilterUi = setupMultiChoiceFilter({
@@ -164,7 +172,6 @@ const sourceFilterUi = setupMultiChoiceFilter({
     loading: UI_TEXT.loadingSourceOptions,
     empty: UI_TEXT.noSourceOptions,
     failed: UI_TEXT.sourceOptionsFailed,
-    selectionCount: UI_TEXT.filterSelectionCount,
   },
 });
 
@@ -193,15 +200,12 @@ function readYearFilter() {
   return true;
 }
 
-function updateYearSelection() {
-  const from = yearFrom.value.trim();
-  const to = yearTo.value.trim();
-  yearSelection.textContent = from || to ? ` (${from || "..."} - ${to || "..."})` : "";
+function clearYearFilterStatus() {
   yearFilterStatus.textContent = "";
 }
 
-yearFrom.addEventListener("input", updateYearSelection);
-yearTo.addEventListener("input", updateYearSelection);
+yearFrom.addEventListener("input", clearYearFilterStatus);
+yearTo.addEventListener("input", clearYearFilterStatus);
 
 function warmupTextSearch() {
   if (textWarmupStarted) return;

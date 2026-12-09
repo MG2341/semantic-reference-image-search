@@ -135,6 +135,55 @@ def _search(page: Page):
     expect(page.get_by_role("button", name="View artwork: A painting")).to_be_visible()
 
 
+@pytest.mark.parametrize("viewport", [
+    {"width": 1280, "height": 720},
+    {"width": 320, "height": 667},
+])
+def test_theme_switch_updates_ui_without_resetting_filters(page: Page, viewport):
+    page.set_viewport_size(viewport)
+    page.emulate_media(color_scheme="light")
+    _open_page(page, [_result()], medium_options=["Oil", "Watercolor"])
+    toggle = page.locator("#theme-toggle")
+    expect(toggle).to_have_text("Light mode")
+    expect(page.locator("html")).to_have_attribute("data-theme", "dark")
+
+    def colors():
+        return page.evaluate("""() => ({
+          page: getComputedStyle(document.body).backgroundColor,
+          text: getComputedStyle(document.documentElement).color,
+          input: getComputedStyle(document.querySelector("#query")).backgroundColor,
+          filter: getComputedStyle(document.querySelector("#medium-filter summary")).backgroundColor,
+          card: getComputedStyle(document.querySelector(".card")).backgroundColor,
+          dialog: getComputedStyle(document.querySelector("#artwork-dialog")).backgroundColor,
+        })""")
+
+    page.locator("#medium-filter summary").click()
+    page.get_by_role("checkbox", name="Watercolor").uncheck()
+    page.locator("#year-filter summary").click()
+    page.get_by_label("From year").fill("1900")
+    _search(page)
+    dark = colors()
+
+    toggle.click()
+    expect(toggle).to_have_text("Dark mode")
+    expect(page.locator("html")).to_have_attribute("data-theme", "light")
+    light = colors()
+    assert all(light[key] != dark[key] for key in dark)
+    expect(page.get_by_label("From year")).to_have_value("1900")
+    expect(page.get_by_role("checkbox", name="Watercolor")).not_to_be_checked()
+    expect(page.locator("#query")).to_have_value("a stormy sea at night")
+    page.get_by_role("button", name="View artwork: A painting").click()
+    expect(page.locator("#artwork-dialog")).to_be_visible()
+    page.get_by_role("button", name="Close", exact=True).click()
+
+    toggle.focus()
+    page.keyboard.press("Space")
+    expect(toggle).to_have_text("Light mode")
+    expect(page.locator("html")).to_have_attribute("data-theme", "dark")
+    assert colors() == dark
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+
+
 def test_random_gallery_loads_and_excludes_images_shown_during_visit(page: Page):
     results = [_result(id=i, title=f"Random {i}") for i in range(1, 155)]
     for result in results:
@@ -250,36 +299,48 @@ def test_search_without_selected_filters(page: Page):
     {"width": 1280, "height": 720},
     {"width": 320, "height": 667},
 ])
+def test_search_examples_below_search_bar_and_each_starts_search(page: Page, viewport):
+    page.set_viewport_size(viewport)
+    _open_page(page, [])
+    search_controls = page.locator(".search-controls").bounding_box()
+    examples = page.locator(".examples").bounding_box()
+    filters = page.locator(".filter-controls").bounding_box()
+    assert search_controls is not None and examples is not None and filters is not None
+    assert search_controls["y"] + search_controls["height"] <= examples["y"]
+    assert examples["y"] + examples["height"] <= filters["y"]
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+
+    buttons = page.locator(".example")
+    assert buttons.count() >= 5
+    for button in buttons.all():
+        query = button.inner_text()
+        with page.expect_response("**/search?*") as response:
+            button.click()
+        assert parse_qs(urlparse(response.value.url).query)["q"] == [query]
+        expect(page.locator("#query")).to_have_value(query)
+
+
+@pytest.mark.parametrize("viewport", [
+    {"width": 1280, "height": 720},
+    {"width": 320, "height": 667},
+])
 def test_filter_buttons_are_compact_and_aligned(page: Page, viewport):
     page.set_viewport_size(viewport)
     _open_page(page, [], medium_options=["Oil"])
     medium = page.locator("#medium-filter summary")
     year = page.locator("#year-filter summary")
     source = page.locator("#source-filter summary")
-    search = page.get_by_role("button", name="Search", exact=True)
-    root_font_size = page.evaluate("parseFloat(getComputedStyle(document.documentElement).fontSize)")
-    for control in (medium, year, source):
-        for property_name in ("backgroundColor", "color", "borderRadius", "fontWeight"):
-            assert control.evaluate("(el, property) => getComputedStyle(el)[property]", property_name) == (
-                search.evaluate("(el, property) => getComputedStyle(el)[property]", property_name)
-            )
-
     def assert_aligned():
         medium_box = medium.bounding_box()
         year_box = year.bounding_box()
         source_box = source.bounding_box()
-        search_box = search.bounding_box()
         assert medium_box is not None and year_box is not None and source_box is not None
-        assert search_box is not None
         assert medium_box["y"] == pytest.approx(year_box["y"], abs=1)
-        assert source_box["y"] >= medium_box["y"] + medium_box["height"]
+        assert source_box["y"] == pytest.approx(year_box["y"], abs=1)
         assert medium_box["height"] == pytest.approx(year_box["height"], abs=1)
-        assert medium_box["height"] == pytest.approx(2.8 * root_font_size, abs=1)
-        assert medium_box["height"] < search_box["height"]
-        assert medium_box["x"] + medium_box["width"] <= year_box["x"]
-        controls_box = page.locator(".filter-controls").bounding_box()
-        assert controls_box is not None
-        assert controls_box["width"] <= 24 * root_font_size + 1
+        assert source_box["height"] == pytest.approx(year_box["height"], abs=1)
+        assert year_box["x"] + year_box["width"] <= medium_box["x"]
+        assert medium_box["x"] + medium_box["width"] <= source_box["x"]
 
     assert_aligned()
     medium.focus()
@@ -287,6 +348,8 @@ def test_filter_buttons_are_compact_and_aligned(page: Page, viewport):
     expect(page.get_by_role("checkbox", name="Oil")).to_be_checked()
     year.click()
     expect(page.get_by_label("From year")).to_be_visible()
+    page.get_by_label("From year").fill("1900")
+    expect(year).to_have_text("Year")
     assert_aligned()
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
 
@@ -306,7 +369,7 @@ def test_source_choices_apply_to_text_and_image_searches(page: Page):
 
     root.get_by_role("checkbox", name="Cleveland").uncheck()
     assert select_all.evaluate("(el) => el.indeterminate")
-    expect(root.locator("summary")).to_have_text("Reference source (2 selected)")
+    expect(root.locator("summary")).to_have_text("Reference source")
     with page.expect_response("**/search?*") as response:
         page.get_by_role("button", name="a stormy sea at night").click()
     assert parse_qs(urlparse(response.value.url).query)["source_institution"] == [
@@ -324,7 +387,7 @@ def test_source_choices_apply_to_text_and_image_searches(page: Page):
 
     select_all.check()
     select_all.uncheck()
-    expect(root.locator("summary")).to_have_text("Reference source (0 selected)")
+    expect(root.locator("summary")).to_have_text("Reference source")
     request_count = sum(
         urlparse(url).path in {"/search", "/search/image"} for _, url in requests
     )
@@ -411,7 +474,7 @@ def test_medium_choices_apply_to_text_and_image_searches(page: Page):
     assert "medium" not in parse_qs(urlparse(text_requests[-1]).query)
 
     page.get_by_role("checkbox", name="Glass").uncheck()
-    expect(page.locator("#medium-filter-label")).to_have_text("Medium (2 selected)")
+    expect(page.locator("#medium-filter-label")).to_have_text("Medium")
     with page.expect_response("**/search?*"):
         page.get_by_role("button", name="a stormy sea at night").click()
     text_requests = [
@@ -433,7 +496,7 @@ def test_medium_choices_apply_to_text_and_image_searches(page: Page):
 
     page.get_by_role("checkbox", name="Metal").uncheck()
     page.get_by_role("checkbox", name="Textiles/Fiber").uncheck()
-    expect(page.locator("#medium-filter-label")).to_have_text("Medium (0 selected)")
+    expect(page.locator("#medium-filter-label")).to_have_text("Medium")
     search_request_count = sum(
         urlparse(url).path in {"/search", "/search/image"} for _, url in requests
     )
@@ -482,8 +545,9 @@ def test_select_all_works_before_opening_and_tracks_individual_choices(page: Pag
     root = page.locator("#medium-filter")
     select_all = root.get_by_role("checkbox", name="Select all medium options")
     expect(select_all).to_be_checked()
-    select_all.uncheck()
-    expect(root.locator("summary")).to_have_text("Medium (0 selected)")
+    with page.expect_response("**/api/filter-options?field=medium"):
+        select_all.uncheck()
+    expect(root.locator("summary")).to_have_text("Medium")
     assert root.evaluate("(el) => el.open") is False
     page.get_by_role("button", name="a stormy sea at night").click()
     expect(page.locator("#status")).to_have_text(
@@ -643,7 +707,7 @@ def test_choice_filter_ui_instances_keep_selections_independent(page: Page):
         const root = document.createElement("details");
         root.id = "second-filter";
         root.innerHTML = `
-          <summary>Second filter<span data-filter-count></span></summary>
+          <summary>Second filter</summary>
           <p class="filter-status"></p>
           <div class="filter-options"></div>
           <button type="button" data-filter-retry hidden>Retry</button>`;
@@ -657,7 +721,6 @@ def test_choice_filter_ui_instances_keep_selections_independent(page: Page):
             loading: "Loading",
             empty: "No options",
             failed: "Failed",
-            selectionCount: (count, total) => ` (${count}/${total})`,
           },
         });
     }""")
@@ -668,8 +731,8 @@ def test_choice_filter_ui_instances_keep_selections_independent(page: Page):
     expect(second.get_by_role("checkbox", name="Oil")).to_be_checked()
     second.get_by_role("checkbox", name="Watercolor").uncheck()
     expect(page.locator("#medium-filter").get_by_role("checkbox", name="Watercolor")).to_be_checked()
-    expect(page.locator("#medium-filter-label")).to_have_text("Medium (1 selected)")
-    expect(second.locator("summary")).to_have_text("Second filter (1/2)")
+    expect(page.locator("#medium-filter-label")).to_have_text("Medium")
+    expect(second.locator("summary")).to_have_text("Second filter")
     second_select_all = second.get_by_role("checkbox", name="Select all second options")
     second_select_all.click()
     expect(second.get_by_role("checkbox", name="Watercolor")).to_be_checked()

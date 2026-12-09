@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -10,6 +10,9 @@
 <body>
   <main>
     <header>
+      <div class="theme-bar">
+        <button id="theme-toggle" class="theme-toggle" type="button" data-text="lightMode"></button>
+      </div>
       <h1 data-text="heading"></h1>
       <p data-text="description"></p>
       <form id="search-form">
@@ -19,23 +22,31 @@
           <input id="image-input" type="file" accept="image/*" hidden>
           <button class="search-control" type="submit" data-text="search"></button>
         </div>
+        <div class="examples">
+          <span data-text="examplesPrompt"></span>
+          <button class="example" type="button" data-text="stormySeaExample"></button>
+          <button class="example" type="button" data-text="blueDressExample"></button>
+          <button class="example" type="button" data-text="forestPathExample"></button>
+          <button class="example" type="button" data-text="stillLifeExample"></button>
+          <button class="example" type="button" data-text="rainyCityExample"></button>
+        </div>
         <div class="filter-controls">
-          <details id="medium-filter" class="filter-field">
-            <summary id="medium-filter-label"><span data-text="mediumFilter"></span><span id="medium-selection-count" data-filter-count></span></summary>
-            <p id="medium-filter-status" class="filter-status" role="status" aria-live="polite"></p>
-            <div id="medium-options" class="filter-options" role="group" aria-labelledby="medium-filter-label"></div>
-            <button id="medium-filter-retry" type="button" data-filter-retry data-text="retryFilterOptions" hidden></button>
-          </details>
           <details id="year-filter" class="filter-field">
-            <summary><span data-text="yearFilter"></span><span id="year-selection"></span></summary>
+            <summary><span data-text="yearFilter"></span></summary>
             <div class="year-inputs">
               <label for="year-from"><span data-text="yearFrom"></span><input id="year-from" type="text" inputmode="numeric" autocomplete="off" aria-describedby="year-filter-status"></label>
               <label for="year-to"><span data-text="yearTo"></span><input id="year-to" type="text" inputmode="numeric" autocomplete="off" aria-describedby="year-filter-status"></label>
             </div>
             <p id="year-filter-status" class="filter-status" role="status" aria-live="polite"></p>
           </details>
+          <details id="medium-filter" class="filter-field">
+            <summary id="medium-filter-label"><span data-text="mediumFilter"></span></summary>
+            <p id="medium-filter-status" class="filter-status" role="status" aria-live="polite"></p>
+            <div id="medium-options" class="filter-options" role="group" aria-labelledby="medium-filter-label"></div>
+            <button id="medium-filter-retry" type="button" data-filter-retry data-text="retryFilterOptions" hidden></button>
+          </details>
           <details id="source-filter" class="filter-field">
-            <summary id="source-filter-label"><span data-text="sourceFilter"></span><span data-filter-count></span></summary>
+            <summary id="source-filter-label"><span data-text="sourceFilter"></span></summary>
             <p class="filter-status" role="status" aria-live="polite"></p>
             <div class="filter-options" role="group" aria-labelledby="source-filter-label"></div>
             <button type="button" data-filter-retry data-text="retryFilterOptions" hidden></button>
@@ -45,11 +56,6 @@
       <div id="text-warmup" class="text-warmup" role="status" aria-live="polite"></div>
       <div id="image-warmup" class="image-warmup" role="status" aria-live="polite"></div>
       <div id="selected-file" class="selected-file" aria-live="polite"></div>
-      <div class="examples">
-        <span data-text="examplesPrompt"></span>
-        <button class="example" type="button" data-text="stormySeaExample"></button>
-        <button class="example" type="button" data-text="blueDressExample"></button>
-      </div>
       <button id="random-gallery" type="button" data-text="randomGallery"></button>
     </header>
 
