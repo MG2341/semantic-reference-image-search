@@ -300,6 +300,7 @@
       flex-wrap: wrap;
       gap: .5rem;
       align-items: center;
+      margin-top: .8rem;
       color: #a99785;
       font-size: .9rem;
     }
@@ -509,6 +510,7 @@
       main { padding-top: 2.5rem; }
       .search-controls { flex-direction: column; }
       form button { width: 100%; }
+      form .example { width: auto; max-width: 100%; }
       .selected-file img { max-width: 10rem; max-height: 10rem; }
       .grid { --gallery-columns: 2; gap: .7rem; }
       .artwork-details dl { grid-template-columns: 1fr; gap: .2rem; }

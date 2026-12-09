@@ -250,6 +250,31 @@ def test_search_without_selected_filters(page: Page):
     {"width": 1280, "height": 720},
     {"width": 320, "height": 667},
 ])
+def test_search_examples_below_search_bar_and_each_starts_search(page: Page, viewport):
+    page.set_viewport_size(viewport)
+    _open_page(page, [])
+    search_controls = page.locator(".search-controls").bounding_box()
+    examples = page.locator(".examples").bounding_box()
+    filters = page.locator(".filter-controls").bounding_box()
+    assert search_controls is not None and examples is not None and filters is not None
+    assert search_controls["y"] + search_controls["height"] <= examples["y"]
+    assert examples["y"] + examples["height"] <= filters["y"]
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+
+    buttons = page.locator(".example")
+    assert buttons.count() >= 5
+    for button in buttons.all():
+        query = button.inner_text()
+        with page.expect_response("**/search?*") as response:
+            button.click()
+        assert parse_qs(urlparse(response.value.url).query)["q"] == [query]
+        expect(page.locator("#query")).to_have_value(query)
+
+
+@pytest.mark.parametrize("viewport", [
+    {"width": 1280, "height": 720},
+    {"width": 320, "height": 667},
+])
 def test_filter_buttons_are_compact_and_aligned(page: Page, viewport):
     page.set_viewport_size(viewport)
     _open_page(page, [], medium_options=["Oil"])

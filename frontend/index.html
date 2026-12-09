@@ -19,6 +19,14 @@
           <input id="image-input" type="file" accept="image/*" hidden>
           <button class="search-control" type="submit" data-text="search"></button>
         </div>
+        <div class="examples">
+          <span data-text="examplesPrompt"></span>
+          <button class="example" type="button" data-text="stormySeaExample"></button>
+          <button class="example" type="button" data-text="blueDressExample"></button>
+          <button class="example" type="button" data-text="forestPathExample"></button>
+          <button class="example" type="button" data-text="stillLifeExample"></button>
+          <button class="example" type="button" data-text="rainyCityExample"></button>
+        </div>
         <div class="filter-controls">
           <details id="year-filter" class="filter-field">
             <summary><span data-text="yearFilter"></span></summary>
@@ -45,11 +53,6 @@
       <div id="text-warmup" class="text-warmup" role="status" aria-live="polite"></div>
       <div id="image-warmup" class="image-warmup" role="status" aria-live="polite"></div>
       <div id="selected-file" class="selected-file" aria-live="polite"></div>
-      <div class="examples">
-        <span data-text="examplesPrompt"></span>
-        <button class="example" type="button" data-text="stormySeaExample"></button>
-        <button class="example" type="button" data-text="blueDressExample"></button>
-      </div>
       <button id="random-gallery" type="button" data-text="randomGallery"></button>
     </header>
 
