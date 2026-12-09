@@ -34,6 +34,12 @@
             </div>
             <p id="year-filter-status" class="filter-status" role="status" aria-live="polite"></p>
           </details>
+          <details id="source-filter" class="filter-field">
+            <summary id="source-filter-label"><span data-text="sourceFilter"></span><span data-filter-count></span></summary>
+            <p class="filter-status" role="status" aria-live="polite"></p>
+            <div class="filter-options" role="group" aria-labelledby="source-filter-label"></div>
+            <button type="button" data-filter-retry data-text="retryFilterOptions" hidden></button>
+          </details>
         </div>
       </form>
       <div id="text-warmup" class="text-warmup" role="status" aria-live="polite"></div>

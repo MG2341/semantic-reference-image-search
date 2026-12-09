@@ -38,7 +38,7 @@ def get_filter_suggestions(
 
 @router.get("/api/filter-options", response_model=list[str])
 def get_filter_options(
-    field: Literal["medium", "object_type"],
+    field: Literal["medium", "object_type", "source_institution"],
 ) -> list[str]:
     return filter_values(field)
 
@@ -82,12 +82,14 @@ def search(
     date_to: Annotated[int | None, Query(ge=1, le=9999)] = None,
     medium: Annotated[list[str] | None, Query()] = None,
     object_type: Annotated[list[str] | None, Query()] = None,
+    source_institution: Annotated[list[str] | None, Query()] = None,
 ) -> list[SearchResponse]:
     if not q.strip():
         raise HTTPException(status_code=400, detail="q cannot be empty")
     _validate_date_filter(date_from, date_to)
     normalized_medium = _normalize_medium_filters(medium)
     normalized_object_type = _normalize_metadata_filters(object_type, "object_type")
+    institutions = _validate_source_institutions(source_institution)
 
     encoder = request.app.state.encoder
     text_embedding = encoder.get_text_embedding(encoder.model, encoder.processor, q)[0]
@@ -100,6 +102,7 @@ def search(
         date_to,
         normalized_medium,
         normalized_object_type,
+        institutions,
     )
     return [_to_response(match) for match in matches]
 
@@ -125,10 +128,12 @@ async def search_by_image(
     date_to: Annotated[int | None, Query(ge=1, le=9999)] = None,
     medium: Annotated[list[str] | None, Query()] = None,
     object_type: Annotated[list[str] | None, Query()] = None,
+    source_institution: Annotated[list[str] | None, Query()] = None,
 ) -> list[SearchResponse]:
     _validate_date_filter(date_from, date_to)
     normalized_medium = _normalize_medium_filters(medium)
     normalized_object_type = _normalize_metadata_filters(object_type, "object_type")
+    institutions = _validate_source_institutions(source_institution)
     if not file.content_type or not file.content_type.startswith("image/"):
         raise HTTPException(
             status_code=415,
@@ -155,6 +160,7 @@ async def search_by_image(
         date_to,
         normalized_medium,
         normalized_object_type,
+        institutions,
     )
     return [_to_response(match) for match in matches]
 
@@ -189,6 +195,14 @@ def _normalize_metadata_filters(
     return normalized_values or None
 
 
+def _validate_source_institutions(values: list[str] | None) -> list[str] | None:
+    if values is None:
+        return None
+    if any(not value.strip() for value in values):
+        raise HTTPException(status_code=422, detail="source_institution must not be empty")
+    return list(dict.fromkeys(value.strip() for value in values)) or None
+
+
 def _search_matches(
     embedding: list[float],
     k: int,
@@ -198,6 +212,7 @@ def _search_matches(
     date_to: int | None,
     medium: list[str] | None,
     object_type: list[str] | None,
+    source_institution: list[str] | None = None,
 ) -> list[SearchMatch]:
     if all(
         value is None
@@ -207,6 +222,7 @@ def _search_matches(
             date_to,
             medium,
             object_type,
+            source_institution,
         )
     ):
         return search_index(embedding, k, indexes)
@@ -216,6 +232,7 @@ def _search_matches(
         date_to,
         medium,
         object_type,
+        source_institution,
     )
     return search_index(embedding, k, indexes, allowed_ids)
 

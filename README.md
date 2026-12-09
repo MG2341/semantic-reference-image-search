@@ -367,20 +367,24 @@ in-memory vectors, and retrieve metadata for the best matches from SQLite:
 GET http://127.0.0.1:8000/search?q=a+red+flower&k=24
 ```
 
-Search accepts optional `source_category`, `date_from`, `date_to`, `medium`, and
-`object_type` query parameters. Date bounds are inclusive and match artworks
+Search accepts optional `source_category`, `source_institution`, `date_from`,
+`date_to`, `medium`, and `object_type` query parameters. `source_institution`
+accepts repeated exact source names and matches any selected source; missing or
+blank source names are grouped under `Unknown`. Combine different filters to
+restrict results further. Date bounds are inclusive and match artworks
 whose normalized date interval overlaps the requested interval; records with
 unrecognized dates are excluded when a date filter is used. Medium and object
 type filters accept repeated query parameters to match any selected value within
 that field. Medium values must be predefined category names; capitalization
 and repeated whitespace are ignored. Object type values match the complete
 normalized database value. Existing API clients passing full medium descriptions
-must switch to category names. The viewer offers medium and year filters for text
-and image searches.
-All available medium values are checked by default, which leaves results
-unrestricted, including images without a known medium. Unchecking some limits
-searches to the remaining checked values; unchecking all yields no results.
-The checkbox on the medium filter button selects or clears all its options.
+must switch to category names. The viewer offers medium, reference source, and
+year filters for text and image searches.
+All available medium and reference source values are checked by default, which
+leaves results unrestricted, including images without a known medium or source.
+Unchecking some limits searches to the remaining checked values; unchecking all
+yields no results. The checkbox on each filter button selects or clears all
+its options. `Unknown` groups images whose source name is unavailable.
 The year filter accepts either or both inclusive bounds, and the two fields
 combine with AND. The random gallery is not filtered. All filters are also
 available through the API. For example:
@@ -390,8 +394,8 @@ GET http://127.0.0.1:8000/search?q=a+red+flower&source_category=museum&date_from
 ```
 
 The same filters are available on `/search/image`.
-Available options are returned by `/api/filter-options?field=medium` or with
-`field=object_type`.
+Available options are returned by `/api/filter-options?field=medium`, or with
+`field=object_type` or `field=source_institution`.
 The frontend filter foundation in `frontend/filters.js` provides reusable
 multiple-choice and year-range fields; `frontend/choice-filter-ui.js` provides
 the reusable checkbox interface for multiple-choice fields.
