@@ -54,11 +54,11 @@
 
     .filter-controls {
       display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
+      grid-template-columns: repeat(3, minmax(0, 1fr));
       align-items: start;
       gap: .7rem;
       margin-top: 1rem;
-      max-width: 24rem;
+      max-width: 36rem;
     }
 
     .filter-field {
@@ -70,7 +70,8 @@
       display: flex;
       align-items: center;
       justify-content: center;
-      height: 2.8rem;
+      gap: .35rem;
+      height: 3.4rem;
       list-style: none;
     }
 
@@ -81,14 +82,27 @@
     .filter-field summary .filter-select-all {
       flex: none;
       width: auto;
-      margin: 0 .5rem 0 0;
+      margin: 0;
       padding: 0;
       accent-color: #704013;
       cursor: pointer;
     }
 
-    .filter-field summary > span:last-of-type {
+    .filter-field summary > span {
       min-width: 0;
+    }
+
+    .filter-field summary > span:first-of-type {
+      flex: 1 1 auto;
+      overflow-wrap: anywhere;
+    }
+
+    .filter-field summary > span:empty {
+      display: none;
+    }
+
+    .filter-field summary > span:last-of-type {
+      flex: 0 1 auto;
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
@@ -99,7 +113,7 @@
       flex: none;
       width: .45rem;
       height: .45rem;
-      margin: -.25rem 0 0 .5rem;
+      margin: -.25rem 0 0 .1rem;
       border-right: 2px solid currentColor;
       border-bottom: 2px solid currentColor;
       transform: rotate(45deg);
@@ -192,12 +206,27 @@
     }
 
     .filter-field summary {
+      border: 1px solid #66564a;
+      background: #241f1b;
+      color: #f5eee4;
       font-size: .9rem;
-      padding: .55rem .85rem;
+      padding: .55rem .65rem;
     }
 
-    button:hover, .filter-field summary:hover {
+    button:hover {
       background: #e9b879;
+    }
+
+    .filter-field summary:hover,
+    .filter-field[open] summary {
+      border-color: #d79b5e;
+      background: #3a3028;
+    }
+
+    .filter-field summary:focus-visible,
+    .filter-field summary .filter-select-all:focus-visible {
+      outline: 2px solid #e0b477;
+      outline-offset: 3px;
     }
 
     .image-picker {
@@ -467,5 +496,7 @@
     }
 
     @media (max-width: 390px) {
+      .filter-controls { gap: .35rem; }
+      .filter-field summary { height: 4.5rem; gap: .1rem; font-size: .75rem; padding: .45rem .2rem; }
       .grid { --gallery-columns: 1; }
     }

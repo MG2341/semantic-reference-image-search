@@ -112,7 +112,7 @@ const results = document.querySelector("#results");
 const resultsGrid = document.querySelector("#results-grid");
 const viewMore = document.querySelector("#view-more");
 const randomGalleryButton = document.querySelector("#random-gallery");
-const PAGE_SIZE = 50;
+const PAGE_SIZE = 24;
 
 const artworkViewer = createArtworkViewer({
   dialog: document.querySelector("#artwork-dialog"),
