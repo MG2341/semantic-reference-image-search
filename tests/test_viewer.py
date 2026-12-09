@@ -135,6 +135,55 @@ def _search(page: Page):
     expect(page.get_by_role("button", name="View artwork: A painting")).to_be_visible()
 
 
+@pytest.mark.parametrize("viewport", [
+    {"width": 1280, "height": 720},
+    {"width": 320, "height": 667},
+])
+def test_theme_switch_updates_ui_without_resetting_filters(page: Page, viewport):
+    page.set_viewport_size(viewport)
+    page.emulate_media(color_scheme="light")
+    _open_page(page, [_result()], medium_options=["Oil", "Watercolor"])
+    toggle = page.get_by_role("button", name="Light mode")
+    expect(toggle).to_have_attribute("aria-pressed", "false")
+    expect(page.locator("html")).to_have_attribute("data-theme", "dark")
+
+    def colors():
+        return page.evaluate("""() => ({
+          page: getComputedStyle(document.body).backgroundColor,
+          text: getComputedStyle(document.documentElement).color,
+          input: getComputedStyle(document.querySelector("#query")).backgroundColor,
+          filter: getComputedStyle(document.querySelector("#medium-filter summary")).backgroundColor,
+          card: getComputedStyle(document.querySelector(".card")).backgroundColor,
+          dialog: getComputedStyle(document.querySelector("#artwork-dialog")).backgroundColor,
+        })""")
+
+    page.locator("#medium-filter summary").click()
+    page.get_by_role("checkbox", name="Watercolor").uncheck()
+    page.locator("#year-filter summary").click()
+    page.get_by_label("From year").fill("1900")
+    _search(page)
+    dark = colors()
+
+    toggle.click()
+    expect(toggle).to_have_attribute("aria-pressed", "true")
+    expect(page.locator("html")).to_have_attribute("data-theme", "light")
+    light = colors()
+    assert all(light[key] != dark[key] for key in dark)
+    expect(page.get_by_label("From year")).to_have_value("1900")
+    expect(page.get_by_role("checkbox", name="Watercolor")).not_to_be_checked()
+    expect(page.locator("#query")).to_have_value("a stormy sea at night")
+    page.get_by_role("button", name="View artwork: A painting").click()
+    expect(page.locator("#artwork-dialog")).to_be_visible()
+    page.get_by_role("button", name="Close", exact=True).click()
+
+    toggle.focus()
+    page.keyboard.press("Space")
+    expect(toggle).to_have_attribute("aria-pressed", "false")
+    expect(page.locator("html")).to_have_attribute("data-theme", "dark")
+    assert colors() == dark
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+
+
 def test_random_gallery_loads_and_excludes_images_shown_during_visit(page: Page):
     results = [_result(id=i, title=f"Random {i}") for i in range(1, 155)]
     for result in results:

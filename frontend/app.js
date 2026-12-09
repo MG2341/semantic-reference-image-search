@@ -10,6 +10,7 @@ const UI_TEXT = Object.freeze({
   queryPlaceholder: "Describe an image...",
   chooseImage: "Choose image",
   search: "Search",
+  lightMode: "Light mode",
   mediumFilter: "Medium",
   sourceFilter: "Reference source",
   selectAllFilterOptions: (name) => `Select all ${name} options`,
@@ -97,6 +98,7 @@ const UI_TEXT = Object.freeze({
 document.title = UI_TEXT.pageTitle;
 
 const form = document.querySelector("#search-form");
+const themeToggle = document.querySelector("#theme-toggle");
 const queryInput = document.querySelector("#query");
 const imageSearchButton = document.querySelector("#image-search-button");
 const imageInput = document.querySelector("#image-input");
@@ -130,6 +132,12 @@ document.querySelectorAll("[data-text]").forEach((element) => {
 queryInput.placeholder = UI_TEXT.queryPlaceholder;
 document.querySelector(".examples").setAttribute("aria-label", UI_TEXT.examplesLabel);
 results.setAttribute("aria-label", UI_TEXT.resultsLabel);
+
+themeToggle.addEventListener("click", () => {
+  const lightMode = document.documentElement.dataset.theme !== "light";
+  document.documentElement.dataset.theme = lightMode ? "light" : "dark";
+  themeToggle.setAttribute("aria-pressed", String(lightMode));
+});
 
 let selectedImage = null;
 let selectedImageUrl = null;
