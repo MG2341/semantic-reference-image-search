@@ -143,8 +143,8 @@ def test_theme_switch_updates_ui_without_resetting_filters(page: Page, viewport)
     page.set_viewport_size(viewport)
     page.emulate_media(color_scheme="light")
     _open_page(page, [_result()], medium_options=["Oil", "Watercolor"])
-    toggle = page.get_by_role("button", name="Light mode")
-    expect(toggle).to_have_attribute("aria-pressed", "false")
+    toggle = page.locator("#theme-toggle")
+    expect(toggle).to_have_text("Light mode")
     expect(page.locator("html")).to_have_attribute("data-theme", "dark")
 
     def colors():
@@ -165,7 +165,7 @@ def test_theme_switch_updates_ui_without_resetting_filters(page: Page, viewport)
     dark = colors()
 
     toggle.click()
-    expect(toggle).to_have_attribute("aria-pressed", "true")
+    expect(toggle).to_have_text("Dark mode")
     expect(page.locator("html")).to_have_attribute("data-theme", "light")
     light = colors()
     assert all(light[key] != dark[key] for key in dark)
@@ -178,7 +178,7 @@ def test_theme_switch_updates_ui_without_resetting_filters(page: Page, viewport)
 
     toggle.focus()
     page.keyboard.press("Space")
-    expect(toggle).to_have_attribute("aria-pressed", "false")
+    expect(toggle).to_have_text("Light mode")
     expect(page.locator("html")).to_have_attribute("data-theme", "dark")
     assert colors() == dark
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")

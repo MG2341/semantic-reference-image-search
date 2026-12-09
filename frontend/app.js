@@ -11,6 +11,7 @@ const UI_TEXT = Object.freeze({
   chooseImage: "Choose image",
   search: "Search",
   lightMode: "Light mode",
+  darkMode: "Dark mode",
   mediumFilter: "Medium",
   sourceFilter: "Reference source",
   selectAllFilterOptions: (name) => `Select all ${name} options`,
@@ -136,7 +137,7 @@ results.setAttribute("aria-label", UI_TEXT.resultsLabel);
 themeToggle.addEventListener("click", () => {
   const lightMode = document.documentElement.dataset.theme !== "light";
   document.documentElement.dataset.theme = lightMode ? "light" : "dark";
-  themeToggle.setAttribute("aria-pressed", String(lightMode));
+  themeToggle.textContent = lightMode ? UI_TEXT.darkMode : UI_TEXT.lightMode;
 });
 
 let selectedImage = null;
