@@ -11,12 +11,16 @@ const UI_TEXT = Object.freeze({
   chooseImage: "Choose image",
   search: "Search",
   mediumFilter: "Medium",
+  sourceFilter: "Reference source",
   selectAllFilterOptions: (name) => `Select all ${name} options`,
-  mediumSelectionCount: (count, total) =>
+  filterSelectionCount: (count, total) =>
     total === 0 || count === total ? "" : ` (${count} selected)`,
   loadingMediumOptions: "Loading medium options...",
   noMediumOptions: "No medium options are available.",
   mediumOptionsFailed: "Could not load medium options. Searches will not filter by medium.",
+  loadingSourceOptions: "Loading reference sources...",
+  noSourceOptions: "No reference sources are available.",
+  sourceOptionsFailed: "Could not load reference sources. Searches will not filter by source.",
   yearFilter: "Year",
   yearFrom: "From year",
   yearTo: "To year",
@@ -43,6 +47,7 @@ const UI_TEXT = Object.freeze({
   imageWarmupFailed: "Image search could not be prepared; it will load when you search.",
   noResults: "No matching images found. Try a different description.",
   noMediumSelected: "No matching images: select at least one medium.",
+  noSourceSelected: "No matching images: select at least one reference source.",
   resultsCount: (count) => `${count} visual references`,
   defaultImageAlt: "Met collection artwork",
   thumbnailUnavailable: "Thumbnail unavailable",
@@ -136,6 +141,7 @@ let randomResults = false;
 const seenRandomIds = new Set();
 let searchGeneration = 0;
 const mediumFilter = createMultiChoiceFilter("medium");
+const sourceFilter = createMultiChoiceFilter("source_institution");
 const yearFilter = createYearRangeFilter("year", "date_from", "date_to");
 const mediumFilterUi = setupMultiChoiceFilter({
   filter: mediumFilter,
@@ -146,7 +152,19 @@ const mediumFilterUi = setupMultiChoiceFilter({
     loading: UI_TEXT.loadingMediumOptions,
     empty: UI_TEXT.noMediumOptions,
     failed: UI_TEXT.mediumOptionsFailed,
-    selectionCount: UI_TEXT.mediumSelectionCount,
+    selectionCount: UI_TEXT.filterSelectionCount,
+  },
+});
+const sourceFilterUi = setupMultiChoiceFilter({
+  filter: sourceFilter,
+  root: document.querySelector("#source-filter"),
+  optionsUrl: "/api/filter-options?field=source_institution",
+  text: {
+    selectAll: UI_TEXT.selectAllFilterOptions("reference source"),
+    loading: UI_TEXT.loadingSourceOptions,
+    empty: UI_TEXT.noSourceOptions,
+    failed: UI_TEXT.sourceOptionsFailed,
+    selectionCount: UI_TEXT.filterSelectionCount,
   },
 });
 
@@ -277,7 +295,7 @@ async function runSearch(query) {
   const trimmedQuery = query.trim();
   if (!trimmedQuery) return;
   const generation = beginSearch();
-  await mediumFilterUi.waitForOptions();
+  await Promise.all([mediumFilterUi.waitForOptions(), sourceFilterUi.waitForOptions()]);
   if (generation !== searchGeneration) return;
   if (!readYearFilter()) {
     status.textContent = UI_TEXT.fixYearFilter;
@@ -289,6 +307,10 @@ async function runSearch(query) {
     status.textContent = UI_TEXT.noMediumSelected;
     return;
   }
+  if (sourceFilter.matchesNothing) {
+    status.textContent = UI_TEXT.noSourceSelected;
+    return;
+  }
   status.textContent = UI_TEXT.searching;
   try {
     const params = new URLSearchParams({
@@ -296,6 +318,7 @@ async function runSearch(query) {
       k: String(PAGE_SIZE * 2),
     });
     mediumFilter.appendTo(params);
+    sourceFilter.appendTo(params);
     yearFilter.appendTo(params);
     const response = await fetch(`/search?${params}`);
     if (!response.ok) throw new Error("Search request failed");
@@ -310,7 +333,7 @@ async function runSearch(query) {
 
 async function runImageSearch(file) {
   const generation = beginSearch();
-  await mediumFilterUi.waitForOptions();
+  await Promise.all([mediumFilterUi.waitForOptions(), sourceFilterUi.waitForOptions()]);
   if (generation !== searchGeneration) return;
   if (!readYearFilter()) {
     status.textContent = UI_TEXT.fixYearFilter;
@@ -320,12 +343,17 @@ async function runImageSearch(file) {
     status.textContent = UI_TEXT.noMediumSelected;
     return;
   }
+  if (sourceFilter.matchesNothing) {
+    status.textContent = UI_TEXT.noSourceSelected;
+    return;
+  }
   status.textContent = UI_TEXT.searchingByImage;
   const formData = new FormData();
   formData.append("file", file, file.name);
   try {
     const params = new URLSearchParams({ k: String(PAGE_SIZE * 2) });
     mediumFilter.appendTo(params);
+    sourceFilter.appendTo(params);
     yearFilter.appendTo(params);
     const response = await fetch(`/search/image?${params}`, {
       method: "POST",

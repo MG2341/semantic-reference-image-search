@@ -68,6 +68,8 @@ def _open_page(
     delayed_thumbnails: list | None = None,
     medium_options: list[str] | None = None,
     medium_failures: list[bool] | None = None,
+    source_options: list[str] | None = None,
+    source_failures: list[bool] | None = None,
 ):
     requests = []
     failed_images = failed_images or set()
@@ -89,10 +91,13 @@ def _open_page(
         elif url.netloc == "viewer.example.test" and url.path.startswith("/api/warmup-"):
             route.fulfill(status=204)
         elif url.netloc == "viewer.example.test" and url.path == "/api/filter-options":
-            if medium_failures and medium_failures.pop(0):
+            is_source = parse_qs(url.query).get("field") == ["source_institution"]
+            failures = source_failures if is_source else medium_failures
+            options = source_options if is_source else medium_options
+            if failures and failures.pop(0):
                 route.fulfill(status=500)
             else:
-                route.fulfill(json=medium_options if medium_options is not None else [])
+                route.fulfill(json=options if options is not None else [])
         elif url.netloc == "viewer.example.test" and url.path == "/gallery/random":
             body = request.post_data_json
             if random_requests is not None:
@@ -250,9 +255,10 @@ def test_filter_buttons_are_compact_and_aligned(page: Page, viewport):
     _open_page(page, [], medium_options=["Oil"])
     medium = page.locator("#medium-filter summary")
     year = page.locator("#year-filter summary")
+    source = page.locator("#source-filter summary")
     search = page.get_by_role("button", name="Search", exact=True)
     root_font_size = page.evaluate("parseFloat(getComputedStyle(document.documentElement).fontSize)")
-    for control in (medium, year):
+    for control in (medium, year, source):
         for property_name in ("backgroundColor", "color", "borderRadius", "fontWeight"):
             assert control.evaluate("(el, property) => getComputedStyle(el)[property]", property_name) == (
                 search.evaluate("(el, property) => getComputedStyle(el)[property]", property_name)
@@ -261,9 +267,12 @@ def test_filter_buttons_are_compact_and_aligned(page: Page, viewport):
     def assert_aligned():
         medium_box = medium.bounding_box()
         year_box = year.bounding_box()
+        source_box = source.bounding_box()
         search_box = search.bounding_box()
-        assert medium_box is not None and year_box is not None and search_box is not None
+        assert medium_box is not None and year_box is not None and source_box is not None
+        assert search_box is not None
         assert medium_box["y"] == pytest.approx(year_box["y"], abs=1)
+        assert source_box["y"] >= medium_box["y"] + medium_box["height"]
         assert medium_box["height"] == pytest.approx(year_box["height"], abs=1)
         assert medium_box["height"] == pytest.approx(2.8 * root_font_size, abs=1)
         assert medium_box["height"] < search_box["height"]
@@ -280,6 +289,110 @@ def test_filter_buttons_are_compact_and_aligned(page: Page, viewport):
     expect(page.get_by_label("From year")).to_be_visible()
     assert_aligned()
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+
+
+def test_source_choices_apply_to_text_and_image_searches(page: Page):
+    sources = ["Cleveland", "Met", "Whitney"]
+    requests = _open_page(page, [_result()], source_options=sources)
+    root = page.locator("#source-filter")
+    root.locator("summary").click()
+    select_all = root.get_by_role("checkbox", name="Select all reference source options")
+    for source in sources:
+        expect(root.get_by_role("checkbox", name=source)).to_be_checked()
+
+    with page.expect_response("**/search?*") as response:
+        page.get_by_role("button", name="a stormy sea at night").click()
+    assert "source_institution" not in parse_qs(urlparse(response.value.url).query)
+
+    root.get_by_role("checkbox", name="Cleveland").uncheck()
+    assert select_all.evaluate("(el) => el.indeterminate")
+    expect(root.locator("summary")).to_have_text("Reference source (2 selected)")
+    with page.expect_response("**/search?*") as response:
+        page.get_by_role("button", name="a stormy sea at night").click()
+    assert parse_qs(urlparse(response.value.url).query)["source_institution"] == [
+        "Met", "Whitney",
+    ]
+
+    page.locator("#image-input").set_input_files(
+        {"name": "reference.png", "mimeType": "image/png", "buffer": b"test"}
+    )
+    with page.expect_response("**/search/image?*") as response:
+        page.get_by_role("button", name="Search", exact=True).click()
+    assert parse_qs(urlparse(response.value.url).query)["source_institution"] == [
+        "Met", "Whitney",
+    ]
+
+    select_all.check()
+    select_all.uncheck()
+    expect(root.locator("summary")).to_have_text("Reference source (0 selected)")
+    request_count = sum(
+        urlparse(url).path in {"/search", "/search/image"} for _, url in requests
+    )
+    page.get_by_role("button", name="a stormy sea at night").click()
+    expect(page.locator("#status")).to_have_text(
+        "No matching images: select at least one reference source."
+    )
+    page.locator("#image-input").set_input_files(
+        {"name": "reference.png", "mimeType": "image/png", "buffer": b"test"}
+    )
+    page.get_by_role("button", name="Search", exact=True).click()
+    expect(page.locator("#status")).to_have_text(
+        "No matching images: select at least one reference source."
+    )
+    assert sum(
+        urlparse(url).path in {"/search", "/search/image"} for _, url in requests
+    ) == request_count
+
+    select_all.check()
+    for source in sources:
+        expect(root.get_by_role("checkbox", name=source)).to_be_checked()
+    with page.expect_response("**/search?*") as response:
+        page.get_by_role("button", name="a stormy sea at night").click()
+    assert "source_institution" not in parse_qs(urlparse(response.value.url).query)
+
+
+def test_source_options_failure_can_be_retried(page: Page):
+    _open_page(page, [], source_options=["Met"], source_failures=[True, False])
+    root = page.locator("#source-filter")
+    root.locator("summary").click()
+    expect(root.locator(".filter-status")).to_have_text(
+        "Could not load reference sources. Searches will not filter by source."
+    )
+    root.get_by_role("button", name="Retry").click()
+    expect(root.get_by_role("checkbox", name="Met")).to_be_checked()
+    expect(root.locator(".filter-status")).to_be_empty()
+
+
+@pytest.mark.parametrize("image_search", [False, True])
+def test_search_waits_for_source_options(page: Page, image_search):
+    requests = _open_page(page, [_result()])
+    page.evaluate("""() => {
+        const originalFetch = window.fetch;
+        window.fetch = (url, ...args) => {
+          if (url === "/api/filter-options?field=source_institution") {
+            return new Promise((resolve) => {
+              window.resolveSourceOptions = () => resolve(
+                new Response(JSON.stringify(["Met", "Whitney"]))
+              );
+            });
+          }
+          return originalFetch(url, ...args);
+        };
+    }""")
+    page.get_by_role("checkbox", name="Select all reference source options").uncheck()
+    if image_search:
+        page.locator("#image-input").set_input_files(
+            {"name": "reference.png", "mimeType": "image/png", "buffer": b"test"}
+        )
+        page.get_by_role("button", name="Search", exact=True).click()
+    else:
+        page.get_by_role("button", name="a stormy sea at night").click()
+    assert not any(urlparse(url).path in {"/search", "/search/image"} for _, url in requests)
+    page.evaluate("window.resolveSourceOptions()")
+    expect(page.locator("#status")).to_have_text(
+        "No matching images: select at least one reference source."
+    )
+    assert not any(urlparse(url).path in {"/search", "/search/image"} for _, url in requests)
 
 
 def test_medium_choices_apply_to_text_and_image_searches(page: Page):
