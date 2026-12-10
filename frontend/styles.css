@@ -65,7 +65,7 @@
     }
 
     main {
-      width: min(1180px, calc(100% - 2rem));
+      width: calc(100% - 2rem);
       margin: 0 auto;
       padding: 4rem 0 5rem;
     }
@@ -106,7 +106,7 @@
     }
 
     header p {
-      max-width: 44rem;
+      max-width: none;
       color: var(--text-description);
       font-size: 1.1rem;
       line-height: 1.5;
