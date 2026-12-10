@@ -65,7 +65,8 @@
     }
 
     main {
-      min(1180px, calc(100% - 2rem));
+      min(1180px, calc(100% - 4rem));
+      max-width: 1600px;
       margin: 0 auto;
       padding: 4rem 0 5rem;
     }
