@@ -390,10 +390,6 @@
       background: var(--surface-hover);
     }
 
-    #random-gallery {
-      margin-top: 1rem;
-    }
-
     .status {
       color: var(--text-secondary);
       min-height: 1.5rem;

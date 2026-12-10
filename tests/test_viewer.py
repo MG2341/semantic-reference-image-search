@@ -184,6 +184,11 @@ def test_theme_switch_updates_ui_without_resetting_filters(page: Page, viewport)
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
 
 
+def _random_search(page: Page):
+    page.locator("#query").fill("")
+    page.get_by_role("button", name="Search", exact=True).click()
+
+
 def test_random_gallery_loads_and_excludes_images_shown_during_visit(page: Page):
     results = [_result(id=i, title=f"Random {i}") for i in range(1, 155)]
     for result in results:
@@ -198,22 +203,48 @@ def test_random_gallery_loads_and_excludes_images_shown_during_visit(page: Page)
     page.get_by_role("button", name="View more").click()
     expect(page.locator("#results-grid .card")).to_have_count(100)
 
-    page.get_by_role("button", name="Random gallery").click()
+    _random_search(page)
     expect(page.locator("#results-grid .card").first).to_have_text("Random 101")
     expect(page.locator("#results-grid .card")).to_have_count(50)
     assert set(random_requests[1]["exclude_ids"]) == set(range(1, 101))
 
     _search(page)
-    page.get_by_role("button", name="Random gallery").click()
+    _random_search(page)
     expect(page.locator("#results-grid .card").first).to_have_text("Random 151")
     expect(page.locator("#results-grid .card")).to_have_count(4)
     assert set(random_requests[2]["exclude_ids"]) == set(range(1, 151))
 
-    page.get_by_role("button", name="Random gallery").click()
+    _random_search(page)
     expect(page.locator("#status")).to_have_text(
         "You have seen all available random images during this visit."
     )
     expect(page.locator("#results-grid .card")).to_have_count(0)
+
+
+def test_empty_search_sends_filters_to_random_gallery_and_text_wins(page: Page):
+    random_items = [_result(id=5, title="Random 5")]
+    del random_items[0]["score"]
+    requests = _open_page(
+        page, [_result()], random_results=random_items, source_options=["Met", "Whitney"]
+    )
+    expect(page.locator("#results-grid .card")).to_have_text("Random 5")
+    page.locator("#source-filter summary").click()
+    page.locator("#source-filter").get_by_role("checkbox", name="Whitney").uncheck()
+    page.locator("#year-to").fill("1900")
+    requests.clear()
+
+    _random_search(page)
+    expect(page.locator("#results-grid .card")).to_have_text("Random 5")
+    random_url = next(url for method, url in requests
+                      if method == "POST" and urlparse(url).path == "/gallery/random")
+    query = parse_qs(urlparse(random_url).query)
+    assert query["source_institution"] == ["Met"]
+    assert query["date_to"] == ["1900"]
+
+    page.locator("#query").fill("a storm")
+    page.get_by_role("button", name="Search", exact=True).click()
+    expect(page.get_by_role("button", name="View artwork: A painting")).to_be_visible()
+    assert any(urlparse(url).path == "/search" for _, url in requests)
 
 
 def test_random_gallery_failure_is_reported(page: Page):

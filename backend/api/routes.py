@@ -111,10 +111,25 @@ def search(
 def random_gallery(
     body: RandomGalleryRequest,
     k: Annotated[int, Query(ge=1, le=100)] = 100,
+    source_category: SourceCategory | None = None,
+    date_from: Annotated[int | None, Query(ge=1, le=9999)] = None,
+    date_to: Annotated[int | None, Query(ge=1, le=9999)] = None,
+    medium: Annotated[list[str] | None, Query()] = None,
+    object_type: Annotated[list[str] | None, Query()] = None,
+    source_institution: Annotated[list[str] | None, Query()] = None,
 ) -> list[ArtworkResponse]:
+    _validate_date_filter(date_from, date_to)
+    candidate_ids = search_candidate_ids(
+        source_category,
+        date_from,
+        date_to,
+        _normalize_medium_filters(medium),
+        _normalize_metadata_filters(object_type, "object_type"),
+        _validate_source_institutions(source_institution),
+    )
     return [
         ArtworkResponse(**dict(row))
-        for row in random_image_rows(k, set(body.exclude_ids))
+        for row in random_image_rows(k, set(body.exclude_ids), candidate_ids)
     ]
 
 
