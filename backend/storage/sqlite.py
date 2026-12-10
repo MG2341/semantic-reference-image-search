@@ -43,12 +43,15 @@ def thumbnail_dimensions_sql(connection: sqlite3.Connection) -> str:
     )
 
 
-def random_image_rows(k: int, exclude_ids: set[int]) -> list[sqlite3.Row]:
+def random_image_rows(
+    k: int, exclude_ids: set[int], candidate_ids: set[int] | None = None
+) -> list[sqlite3.Row]:
     with closing(get_connection()) as connection:
-        available = [
-            row["id"] for row in connection.execute("SELECT id FROM images")
-            if row["id"] not in exclude_ids
-        ]
+        if candidate_ids is None:
+            all_ids = [row["id"] for row in connection.execute("SELECT id FROM images")]
+        else:
+            all_ids = list(candidate_ids)
+        available = [image_id for image_id in all_ids if image_id not in exclude_ids]
         ids = random.sample(available, min(k, len(available)))
         if not ids:
             return []

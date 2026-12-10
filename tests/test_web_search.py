@@ -476,6 +476,38 @@ def test_random_gallery_excludes_seen_images_and_handles_exhaustion(
         assert client.post("/gallery/random", json={"exclude_ids": [0]}).status_code == 422
 
 
+def test_random_gallery_applies_source_and_year_filters(search_database, monkeypatch):
+    for i, (source, year) in enumerate(
+        [("Met", "1850"), ("Met", "1950"), ("Louvre", "1850"), ("Louvre", "1950")], 1
+    ):
+        sqlite.insert_embedding(
+            url=f"https://example.com/filtered-{i}",
+            label=f"Image {i}",
+            embedding=[1.0, 0.0],
+            source_institution=source,
+            date=year,
+        )
+    monkeypatch.setattr(web, "initialize_database", lambda: None)
+    monkeypatch.setattr(web, "load_encoder", lambda: object())
+    monkeypatch.setattr(web, "load_search_index", lambda: {})
+    monkeypatch.setattr(web, "SEARCH_SNAPSHOT_DIR", None)
+    with TestClient(web.app) as client:
+        response = client.post(
+            "/gallery/random?k=10&source_institution=Louvre&date_to=1900",
+            json={"exclude_ids": []},
+        )
+        assert response.status_code == 200
+        assert [(i["museum"], i["date"]) for i in response.json()] == [("Louvre", "1850")]
+        empty = client.post(
+            "/gallery/random?source_institution=Nowhere", json={"exclude_ids": []}
+        )
+        assert empty.json() == []
+        invalid = client.post(
+            "/gallery/random?date_from=1900&date_to=1800", json={"exclude_ids": []}
+        )
+        assert invalid.status_code == 422
+
+
 def test_search_random_gallery_and_new_snapshots_support_old_metadata(
     search_database, tmp_path, monkeypatch
 ):
