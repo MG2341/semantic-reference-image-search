@@ -2,6 +2,7 @@ import { createGallery } from "./gallery.js";
 import { createMultiChoiceFilter, createYearRangeFilter } from "./filters.js";
 import { setupMultiChoiceFilter } from "./choice-filter-ui.js";
 import { createArtworkViewer } from "./artwork-viewer.js";
+import { chooseSearchStrategy, textSearchStrategy } from "./search-strategies.js";
 
 const UI_TEXT = Object.freeze({
   pageTitle: "Semantic Reference Image Search",
@@ -37,7 +38,6 @@ const UI_TEXT = Object.freeze({
   rainyCityExample: "a city street in the rain",
   resultsLabel: "Visual references",
   viewMore: "View more",
-  randomGallery: "Random gallery",
   loadingRandom: "Finding random images...",
   randomFailed: "Could not load random images. Please try again.",
   randomExhausted: "You have seen all available random images during this visit.",
@@ -114,7 +114,6 @@ const status = document.querySelector("#status");
 const results = document.querySelector("#results");
 const resultsGrid = document.querySelector("#results-grid");
 const viewMore = document.querySelector("#view-more");
-const randomGalleryButton = document.querySelector("#random-gallery");
 const PAGE_SIZE = 24;
 
 const artworkViewer = createArtworkViewer({
@@ -275,29 +274,14 @@ function beginSearch() {
   return searchGeneration;
 }
 
-async function loadRandomGallery() {
-  const generation = beginSearch();
-  status.textContent = UI_TEXT.loadingRandom;
-  try {
-    const response = await fetch(`/gallery/random?k=${PAGE_SIZE * 2}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ exclude_ids: [...seenRandomIds] }),
-    });
-    if (!response.ok) throw new Error("Random gallery request failed");
-    const items = await response.json();
-    if (generation === searchGeneration) await showResults(items, true, generation);
-  } catch (error) {
-    if (generation === searchGeneration) {
-      console.error("Random gallery failed:", error);
-      status.textContent = UI_TEXT.randomFailed;
-    }
-  }
-}
-
-async function runSearch(query) {
-  const trimmedQuery = query.trim();
-  if (!trimmedQuery) return;
+// Shared flow for every strategy: validate filters, send the request, show results.
+async function runSearch(query = queryInput.value) {
+  const input = {
+    query: query.trim(),
+    image: selectedImage,
+    seenRandomIds,
+  };
+  const strategy = chooseSearchStrategy(input);
   const generation = beginSearch();
   await Promise.all([mediumFilterUi.waitForOptions(), sourceFilterUi.waitForOptions()]);
   if (generation !== searchGeneration) return;
@@ -305,43 +289,9 @@ async function runSearch(query) {
     status.textContent = UI_TEXT.fixYearFilter;
     return;
   }
-  clearSelectedImage();
-  queryInput.value = trimmedQuery;
-  if (mediumFilter.matchesNothing) {
-    status.textContent = UI_TEXT.noMediumSelected;
-    return;
-  }
-  if (sourceFilter.matchesNothing) {
-    status.textContent = UI_TEXT.noSourceSelected;
-    return;
-  }
-  status.textContent = UI_TEXT.searching;
-  try {
-    const params = new URLSearchParams({
-      q: trimmedQuery,
-      k: String(PAGE_SIZE * 2),
-    });
-    mediumFilter.appendTo(params);
-    sourceFilter.appendTo(params);
-    yearFilter.appendTo(params);
-    const response = await fetch(`/search?${params}`);
-    if (!response.ok) throw new Error("Search request failed");
-    const items = await response.json();
-    if (generation === searchGeneration) await showResults(items, false, generation);
-    textSearchSucceeded = true;
-    textWarmup.textContent = "";
-  } catch (error) {
-    if (generation === searchGeneration) status.textContent = UI_TEXT.searchFailed;
-  }
-}
-
-async function runImageSearch(file) {
-  const generation = beginSearch();
-  await Promise.all([mediumFilterUi.waitForOptions(), sourceFilterUi.waitForOptions()]);
-  if (generation !== searchGeneration) return;
-  if (!readYearFilter()) {
-    status.textContent = UI_TEXT.fixYearFilter;
-    return;
+  if (strategy === textSearchStrategy) {
+    clearSelectedImage();
+    queryInput.value = input.query;
   }
   if (mediumFilter.matchesNothing) {
     status.textContent = UI_TEXT.noMediumSelected;
@@ -351,23 +301,25 @@ async function runImageSearch(file) {
     status.textContent = UI_TEXT.noSourceSelected;
     return;
   }
-  status.textContent = UI_TEXT.searchingByImage;
-  const formData = new FormData();
-  formData.append("file", file, file.name);
+  status.textContent = UI_TEXT[strategy.loadingKey];
   try {
     const params = new URLSearchParams({ k: String(PAGE_SIZE * 2) });
     mediumFilter.appendTo(params);
     sourceFilter.appendTo(params);
     yearFilter.appendTo(params);
-    const response = await fetch(`/search/image?${params}`, {
-      method: "POST",
-      body: formData,
-    });
-    if (!response.ok) throw new Error("Image search request failed");
+    const response = await strategy.request(params, input);
+    if (!response.ok) throw new Error(`${strategy.name} request failed`);
     const items = await response.json();
-    if (generation === searchGeneration) await showResults(items, false, generation);
+    if (generation === searchGeneration) await showResults(items, strategy.isRandom, generation);
+    if (strategy === textSearchStrategy) {
+      textSearchSucceeded = true;
+      textWarmup.textContent = "";
+    }
   } catch (error) {
-    if (generation === searchGeneration) status.textContent = UI_TEXT.imageSearchFailed;
+    if (generation === searchGeneration) {
+      console.error(`${strategy.name} search failed:`, error);
+      status.textContent = UI_TEXT[strategy.failedKey];
+    }
   }
 }
 
@@ -394,12 +346,9 @@ viewMore.addEventListener("click", async (event) => {
   }
 });
 
-randomGalleryButton.addEventListener("click", loadRandomGallery);
-
 form.addEventListener("submit", (event) => {
   event.preventDefault();
-  if (selectedImage && !queryInput.value.trim()) runImageSearch(selectedImage);
-  else runSearch(queryInput.value);
+  runSearch();
 });
 imageSearchButton.addEventListener("click", () => {
   warmupImageSearch();
@@ -431,4 +380,4 @@ document.querySelectorAll(".example").forEach((button) => {
   button.dataset.query = UI_TEXT[button.dataset.text];
   button.addEventListener("click", () => runSearch(button.dataset.query));
 });
-loadRandomGallery();
+runSearch("");
