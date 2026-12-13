@@ -1,3 +1,9 @@
+import {
+  AnalysisPanel,
+  ImageRenderer,
+  createDefaultFilterRegistry,
+} from "./analysis/index.js";
+
 const MIN_ZOOM = 50;
 const MAX_ZOOM = 300;
 const ZOOM_STEP = 25;
@@ -17,10 +23,22 @@ function imageProxyUrl(imageUrl) {
   return `/api/image-proxy?url=${encodeURIComponent(imageUrl)}`;
 }
 
+/** Only same-origin images can be uploaded to WebGL, so only they can be filtered. */
+function isSameOrigin(src) {
+  try {
+    return new URL(src, window.location.href).origin === window.location.origin;
+  } catch (error) {
+    if (error instanceof TypeError) return false;
+    throw error;
+  }
+}
+
 export function createArtworkViewer({ dialog, text }) {
   const artworkImage = dialog.querySelector("#artwork-image");
+  const artworkCanvas = dialog.querySelector("#artwork-image-canvas");
   const artworkImageViewport = dialog.querySelector("#artwork-image-viewport");
   const artworkImageStatus = dialog.querySelector("#artwork-image-status");
+  const artworkAnalysis = dialog.querySelector("#artwork-analysis");
   const artworkTitle = dialog.querySelector("#artwork-title");
   const artworkMetadata = dialog.querySelector("#artwork-metadata");
   const artworkSource = dialog.querySelector("#artwork-source");
@@ -34,6 +52,18 @@ export function createArtworkViewer({ dialog, text }) {
   artworkImageViewport.setAttribute("aria-label", text.imageViewport);
   let artworkGeneration = 0;
   let artworkZoom = 100;
+  let pipeline = null;
+  let analysisPanel = null;
+  let filterFrame = 0;
+
+  const filterRegistry = createDefaultFilterRegistry();
+  let renderer = null;
+  try {
+    renderer = new ImageRenderer({ displayCanvas: artworkCanvas });
+  } catch (error) {
+    console.error("Could not start the image renderer:", error);
+    renderer = null;
+  }
 
   function updateArtworkZoom() {
     const ready = !artworkImage.hidden && artworkImage.naturalWidth > 0;
@@ -51,6 +81,76 @@ export function createArtworkViewer({ dialog, text }) {
     artworkImage.style.width = `${fitWidth * artworkZoom / 100}px`;
     artworkImage.style.maxWidth = "none";
     artworkImage.style.maxHeight = "none";
+  }
+
+  function cancelFilterRender() {
+    if (filterFrame) cancelAnimationFrame(filterFrame);
+    filterFrame = 0;
+  }
+
+  function renderFilters() {
+    cancelFilterRender();
+    if (!renderer || !renderer.ready || !pipeline) return;
+    filterFrame = requestAnimationFrame(() => {
+      filterFrame = 0;
+      if (!renderer || !renderer.ready || !pipeline) return;
+      if (pipeline.isNeutral) {
+        artworkCanvas.hidden = true;
+        return;
+      }
+      try {
+        renderer.render(pipeline);
+        artworkCanvas.hidden = false;
+      } catch (error) {
+        console.error("Image filter rendering failed:", error);
+        artworkCanvas.hidden = true;
+      }
+    });
+  }
+
+  function stopAnalysis() {
+    cancelFilterRender();
+    artworkCanvas.hidden = true;
+    if (analysisPanel) {
+      analysisPanel.destroy();
+      analysisPanel = null;
+    }
+    pipeline = null;
+    if (renderer) renderer.dispose();
+  }
+
+  function startAnalysis() {
+    stopAnalysis();
+    pipeline = filterRegistry.createPipeline();
+    analysisPanel = new AnalysisPanel({
+      mount: artworkAnalysis,
+      pipeline,
+      text,
+      onChange: renderFilters,
+    });
+    analysisPanel.open();
+    analysisPanel.setEnabled(false, text.loadingArtwork);
+  }
+
+  async function prepareFilters(generation, attempt) {
+    const panel = analysisPanel;
+    if (!panel) return;
+    if (!attempt.filterable || !renderer || !renderer.supported) {
+      panel.setEnabled(false, text.adjustmentsUnavailable);
+      return;
+    }
+    try {
+      await renderer.load(artworkImage);
+    } catch (error) {
+      console.error("Could not prepare the image for adjustments:", error);
+      if (generation !== artworkGeneration || panel !== analysisPanel) return;
+      panel.setEnabled(false, text.adjustmentsUnavailable);
+      return;
+    }
+    if (generation !== artworkGeneration || panel !== analysisPanel) return;
+    panel.setEnabled(true);
+    panel.refresh();
+    renderFilters();
   }
 
   function showArtwork(item) {
@@ -104,19 +204,23 @@ export function createArtworkViewer({ dialog, text }) {
     artworkImageViewport.scrollTo(0, 0);
     updateArtworkZoom();
     artworkImage.alt = title;
+    startAnalysis();
     const imageUrl = httpUrl(item.image_url);
     const thumbnailUrl = httpUrl(item.thumbnail_url);
+    const proxySrc = imageUrl ? imageProxyUrl(imageUrl) : null;
     const attempts = [];
     if (imageUrl) {
       attempts.push({
-        src: imageProxyUrl(imageUrl),
+        src: proxySrc,
         loading: text.loadingArtwork,
         ready: "",
+        filterable: isSameOrigin(proxySrc),
       });
       attempts.push({
         src: imageUrl,
         loading: text.loadingArtwork,
         ready: "",
+        filterable: isSameOrigin(imageUrl),
       });
     }
     if (thumbnailUrl && thumbnailUrl !== imageUrl) {
@@ -124,6 +228,7 @@ export function createArtworkViewer({ dialog, text }) {
         src: thumbnailUrl,
         loading: text.loadingThumbnail,
         ready: text.showingThumbnail,
+        filterable: isSameOrigin(thumbnailUrl),
       });
     }
     let attemptIndex = 0;
@@ -132,6 +237,7 @@ export function createArtworkViewer({ dialog, text }) {
       if (!attempt) {
         artworkImage.hidden = true;
         artworkImageStatus.textContent = text.artworkLoadFailed;
+        if (analysisPanel) analysisPanel.setEnabled(false, text.adjustmentsUnavailable);
         return;
       }
       artworkImageStatus.textContent = attempt.loading;
@@ -140,6 +246,7 @@ export function createArtworkViewer({ dialog, text }) {
         artworkImage.hidden = false;
         updateArtworkZoom();
         artworkImageStatus.textContent = attempt.ready;
+        prepareFilters(generation, attempt);
       };
       artworkImage.onerror = () => {
         if (generation !== artworkGeneration) return;
@@ -189,6 +296,7 @@ export function createArtworkViewer({ dialog, text }) {
     artworkImage.onload = null;
     artworkImage.onerror = null;
     artworkImage.removeAttribute("src");
+    stopAnalysis();
   });
 
   return { open: showArtwork };

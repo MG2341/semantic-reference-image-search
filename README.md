@@ -358,10 +358,14 @@ Close it with the Close button, Escape, or a click outside
 the dialog. The dialog requests the full-resolution image through
 `/api/image-proxy`, which fetches it from the museum's image server so the
 browser can read its pixels; this is what makes colour analysis of museum
-images possible. If the proxy cannot fetch the image, the dialog loads the
-stored image URL directly. If that also fails, the dialog tries the thumbnail
-and labels it as such.
-The dialog and its controls are implemented in `frontend/artwork-viewer.js`.
+images possible. The dialog also has an Adjustments panel: the exposure slider
+filters the image in the browser, and Reset returns every filter to neutral.
+The panel is disabled when only the direct museum image or thumbnail can be
+loaded, because those images cannot be read by WebGL. If the proxy cannot
+fetch the image, the dialog loads the stored image URL directly. If that also
+fails, the dialog tries the thumbnail and labels it as such.
+The dialog and its controls are implemented in `frontend/artwork-viewer.js`;
+the adjustment framework lives in `frontend/analysis/`.
 
 The model and a normalized NumPy snapshot of stored embeddings are loaded once
 during application startup. Search requests encode the query, rank the

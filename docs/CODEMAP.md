@@ -17,6 +17,7 @@ image; the search compares these lists to find similar images.
 - [scripts/backfill_thumbnail_dimensions.py](../scripts/backfill_thumbnail_dimensions.py) records thumbnail pixel dimensions in the full SQLite database for stable gallery layout.
 - [backend/api/routes.py](../backend/api/routes.py) handles API requests and calls the image and search services; [schemas.py](../backend/api/schemas.py) defines the search response.
 - [backend/api/image_proxy.py](../backend/api/image_proxy.py) fetches artwork images from allowed museum hosts for `/api/image-proxy`; [backend/domain/image_hosts.py](../backend/domain/image_hosts.py) lists those hosts.
+- [frontend/analysis/](../frontend/analysis/README.md) is the image adjustment framework: a filter base class with slider metadata, a registry and pipeline, a WebGL display renderer, and a panel. The exposure filter is wired into the artwork viewer; the histogram is still a contract.
 - [backend/bootstrap.py](../backend/bootstrap.py) initializes the database and chooses an encoder using `backend/config.py`, `backend/storage/sqlite.py`, and the adapters in `backend/encoders/`.
 - [backend/config.py](../backend/config.py) reads environment settings used by `backend/bootstrap.py`, `backend/storage/sqlite.py`, `backend/search/search_snapshot.py`, `backend/search/index.py`, and `scripts/export_onnx.py`.
 - [backend/startup_log.py](../backend/startup_log.py) prints elapsed-time messages for `web.py` and `backend/encoders/onnx_encoder.py`.
@@ -149,6 +150,14 @@ image model when it handles the search.
    museum, and returns it from our own domain.
 3. Returning the image from our domain lets the browser read its pixels, which
    museum image servers otherwise block for websites they do not allow.
-4. If the proxy fails, the viewer loads the stored image URL directly; if that
-   also fails, it shows the thumbnail with a note.
+4. While the proxied image is loading, the viewer creates a `FilterPipeline`
+   from `frontend/analysis/` and opens the Adjustments panel. The panel builds
+   one slider per registered filter; only exposure is registered today.
+5. Once the image is loaded, `frontend/analysis/rendering/image-renderer.js`
+   uploads it as a WebGL texture. Moving a slider re-renders the canvas with the
+   same shader; the canvas covers the `<img>` only while a filter is active, so
+   the original image and fallbacks keep working.
+6. If the proxy fails, the viewer loads the stored image URL directly; if that
+   also fails, it shows the thumbnail with a note. Those images are cross-origin
+   and cannot be filtered, so the Adjustments panel stays disabled.
 

@@ -1,7 +1,9 @@
+import io
 from pathlib import Path
 from urllib.parse import parse_qs, quote, urlparse
 
 import pytest
+from PIL import Image, ImageStat
 from playwright.sync_api import Browser, Page, Route, expect, sync_playwright
 
 PAGE_HTML = Path(__file__).resolve().parents[1] / "frontend" / "index.html"
@@ -91,14 +93,17 @@ def _open_page(
         url = urlparse(request.url)
         if url.netloc == "viewer.example.test" and url.path == "/":
             route.fulfill(content_type="text/html", body=PAGE_HTML.read_text(encoding="utf-8"))
-        elif url.netloc == "viewer.example.test" and url.path in {
-            "/static/app.js", "/static/gallery.js", "/static/filters.js",
-            "/static/choice-filter-ui.js", "/static/artwork-viewer.js",
-            "/static/search-strategies.js", "/static/styles.css",
-        }:
-            asset = FRONTEND_DIR / url.path.removeprefix("/static/")
-            content_type = "text/javascript" if asset.suffix == ".js" else "text/css"
-            route.fulfill(content_type=content_type, body=asset.read_text(encoding="utf-8"))
+        elif url.netloc == "viewer.example.test" and url.path.startswith("/static/"):
+            asset = (FRONTEND_DIR / url.path.removeprefix("/static/")).resolve()
+            if asset.is_file() and FRONTEND_DIR.resolve() in asset.parents:
+                content_type = {".js": "text/javascript", ".css": "text/css"}.get(
+                    asset.suffix, "application/octet-stream"
+                )
+                route.fulfill(
+                    content_type=content_type, body=asset.read_text(encoding="utf-8")
+                )
+            else:
+                route.abort()
         elif url.netloc == "viewer.example.test" and url.path.startswith("/api/warmup-"):
             route.fulfill(status=204)
         elif url.netloc == "viewer.example.test" and url.path == "/api/image-proxy":
@@ -338,6 +343,40 @@ def test_viewer_uses_direct_image_when_proxy_fails(page: Page):
     expect(image).to_be_visible()
     expect(image).to_have_attribute("src", full_url)
     expect(page.locator("#artwork-image-status")).to_be_empty()
+
+
+def test_exposure_slider_brightens_and_darkens_the_rendered_image(page: Page):
+    _open_page(page, [_result()])
+    _search(page)
+    page.get_by_role("button", name="View artwork: A painting").click()
+    slider = page.locator("#filter-exposure")
+    reset = page.get_by_role("button", name="Reset", exact=True)
+    canvas = page.locator("#artwork-image-canvas")
+    expect(slider).to_be_enabled()
+    expect(reset).to_be_disabled()
+    expect(canvas).to_be_hidden()
+
+    def set_exposure(value):
+        slider.evaluate(
+            """(element, value) => {
+                element.value = value;
+                element.dispatchEvent(new Event("input", { bubbles: true }));
+            }""",
+            value,
+        )
+        expect(canvas).to_be_visible()
+        image = Image.open(io.BytesIO(canvas.screenshot())).convert("RGB")
+        return sum(ImageStat.Stat(image).mean)
+
+    bright = set_exposure("1")
+    expect(reset).to_be_enabled()
+    dark = set_exposure("-1")
+    assert bright > dark + 10
+
+    reset.click()
+    expect(canvas).to_be_hidden()
+    expect(reset).to_be_disabled()
+    expect(slider).to_have_value("0")
 
 
 def test_search_without_selected_filters(page: Page):

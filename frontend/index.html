@@ -79,10 +79,15 @@
     </div>
     <div class="artwork-image">
       <div id="artwork-image-viewport" class="artwork-image-viewport" role="region" tabindex="0">
-        <img id="artwork-image" hidden>
+        <div class="artwork-image-layer">
+          <img id="artwork-image" hidden>
+          <canvas id="artwork-image-canvas" class="artwork-image-canvas"
+                  aria-hidden="true" hidden></canvas>
+        </div>
       </div>
       <p id="artwork-image-status" role="status" aria-live="polite"></p>
     </div>
+    <section id="artwork-analysis" class="artwork-analysis"></section>
     <div class="artwork-details">
       <h2 id="artwork-title"></h2>
       <dl id="artwork-metadata"></dl>
