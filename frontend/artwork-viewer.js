@@ -13,6 +13,10 @@ function httpUrl(value) {
   }
 }
 
+function imageProxyUrl(imageUrl) {
+  return `/api/image-proxy?url=${encodeURIComponent(imageUrl)}`;
+}
+
 export function createArtworkViewer({ dialog, text }) {
   const artworkImage = dialog.querySelector("#artwork-image");
   const artworkImageViewport = dialog.querySelector("#artwork-image-viewport");
@@ -102,29 +106,50 @@ export function createArtworkViewer({ dialog, text }) {
     artworkImage.alt = title;
     const imageUrl = httpUrl(item.image_url);
     const thumbnailUrl = httpUrl(item.thumbnail_url);
-    let showingThumbnail = !imageUrl && !!thumbnailUrl;
-    artworkImageStatus.textContent = showingThumbnail
-      ? text.loadingThumbnail : text.loadingArtwork;
-    artworkImage.onload = () => {
-      if (generation !== artworkGeneration) return;
-      artworkImage.hidden = false;
-      updateArtworkZoom();
-      artworkImageStatus.textContent = showingThumbnail ? text.showingThumbnail : "";
-    };
-    artworkImage.onerror = () => {
-      if (generation !== artworkGeneration) return;
-      artworkImage.hidden = true;
-      if (!showingThumbnail && thumbnailUrl && thumbnailUrl !== imageUrl) {
-        showingThumbnail = true;
-        artworkImageStatus.textContent = text.loadingThumbnail;
-        artworkImage.src = thumbnailUrl;
-      } else {
+    const attempts = [];
+    if (imageUrl) {
+      attempts.push({
+        src: imageProxyUrl(imageUrl),
+        loading: text.loadingArtwork,
+        ready: "",
+      });
+      attempts.push({
+        src: imageUrl,
+        loading: text.loadingArtwork,
+        ready: "",
+      });
+    }
+    if (thumbnailUrl && thumbnailUrl !== imageUrl) {
+      attempts.push({
+        src: thumbnailUrl,
+        loading: text.loadingThumbnail,
+        ready: text.showingThumbnail,
+      });
+    }
+    let attemptIndex = 0;
+    function loadAttempt() {
+      const attempt = attempts[attemptIndex];
+      if (!attempt) {
+        artworkImage.hidden = true;
         artworkImageStatus.textContent = text.artworkLoadFailed;
+        return;
       }
-    };
-    if (imageUrl) artworkImage.src = imageUrl;
-    else if (thumbnailUrl) artworkImage.src = thumbnailUrl;
-    else artworkImageStatus.textContent = text.artworkLoadFailed;
+      artworkImageStatus.textContent = attempt.loading;
+      artworkImage.onload = () => {
+        if (generation !== artworkGeneration) return;
+        artworkImage.hidden = false;
+        updateArtworkZoom();
+        artworkImageStatus.textContent = attempt.ready;
+      };
+      artworkImage.onerror = () => {
+        if (generation !== artworkGeneration) return;
+        artworkImage.hidden = true;
+        attemptIndex += 1;
+        loadAttempt();
+      };
+      artworkImage.src = attempt.src;
+    }
+    loadAttempt();
     dialog.showModal();
   }
 

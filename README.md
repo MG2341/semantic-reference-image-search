@@ -355,8 +355,12 @@ open the stored image and available artwork details in a dialog, with a link
 to the source page. Use the zoom controls to enlarge or reduce the image and
 scroll the image area when zoomed in; reset returns it to its fitted size.
 Close it with the Close button, Escape, or a click outside
-the dialog. Images are loaded from their source URLs. If the stored
-image cannot be loaded, the dialog tries the thumbnail and labels it as such.
+the dialog. The dialog requests the full-resolution image through
+`/api/image-proxy`, which fetches it from the museum's image server so the
+browser can read its pixels; this is what makes colour analysis of museum
+images possible. If the proxy cannot fetch the image, the dialog loads the
+stored image URL directly. If that also fails, the dialog tries the thumbnail
+and labels it as such.
 The dialog and its controls are implemented in `frontend/artwork-viewer.js`.
 
 The model and a normalized NumPy snapshot of stored embeddings are loaded once
@@ -420,6 +424,20 @@ file=<image>
 The web page provides a `Search by image` control that sends local image files
 to this endpoint. Uploaded images are resized to a maximum dimension of 2048
 pixels before embedding and must be valid image files.
+
+Artwork images are served from museums that do not send CORS headers, so the
+browser can display them but cannot read their pixels. The page therefore
+loads artwork images through the image proxy:
+
+```text
+GET http://127.0.0.1:8000/api/image-proxy?url=https://images.metmuseum.org/...
+```
+
+The proxy only fetches images from the museum image hosts listed in
+`backend/domain/image_hosts.py`, and follows redirects only to those hosts. Add
+a museum's image host there when adding its scraper. It rejects non-image
+responses and images larger than 60 MB, and successful responses are cached by
+the browser for one day.
 For either search type, the page displays the first 50 results and offers a
 View more button to show up to 50 additional results when available. It
 requests up to 100 results once; clicking the button does not repeat the search.

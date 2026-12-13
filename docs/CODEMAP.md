@@ -16,6 +16,7 @@ image; the search compares these lists to find similar images.
 - [frontend/gallery.js](../frontend/gallery.js) renders result cards; `frontend/app.js` handles searches, paging state, and the artwork viewer.
 - [scripts/backfill_thumbnail_dimensions.py](../scripts/backfill_thumbnail_dimensions.py) records thumbnail pixel dimensions in the full SQLite database for stable gallery layout.
 - [backend/api/routes.py](../backend/api/routes.py) handles API requests and calls the image and search services; [schemas.py](../backend/api/schemas.py) defines the search response.
+- [backend/api/image_proxy.py](../backend/api/image_proxy.py) fetches artwork images from allowed museum hosts for `/api/image-proxy`; [backend/domain/image_hosts.py](../backend/domain/image_hosts.py) lists those hosts.
 - [backend/bootstrap.py](../backend/bootstrap.py) initializes the database and chooses an encoder using `backend/config.py`, `backend/storage/sqlite.py`, and the adapters in `backend/encoders/`.
 - [backend/config.py](../backend/config.py) reads environment settings used by `backend/bootstrap.py`, `backend/storage/sqlite.py`, `backend/search/search_snapshot.py`, `backend/search/index.py`, and `scripts/export_onnx.py`.
 - [backend/startup_log.py](../backend/startup_log.py) prints elapsed-time messages for `web.py` and `backend/encoders/onnx_encoder.py`.
@@ -73,6 +74,7 @@ image; the search compares these lists to find similar images.
 - [tests/test_db.py](../tests/test_db.py) checks storage, migrations, and progress in `backend/storage/sqlite.py`.
 - [tests/golden_search.py](../tests/golden_search.py) is a command (not a test) that records or verifies the real app's HTTP search results (235 cases) against `tests/golden/search_golden.json`, using the local `onnx_model/` and `search_snapshot/`.
 - [tests/test_golden_search.py](../tests/test_golden_search.py) runs that verification as a test; it is skipped when the local model or snapshot folders are missing.
+- [tests/test_image_proxy.py](../tests/test_image_proxy.py) checks the image proxy's URL allowlist, redirect checks, size limit, and error handling.
 - [tests/test_image_service.py](../tests/test_image_service.py) checks upload preparation in `backend/search/image_service.py`.
 - [tests/test_ingestion_service.py](../tests/test_ingestion_service.py) checks image ingestion in `backend/ingestion/ingestion_service.py` with `backend/bootstrap.py` and shared image records.
 - [tests/test_met_scraper.py](../tests/test_met_scraper.py) checks the Met adapter in `backend/ingestion/met.py`.
@@ -136,3 +138,17 @@ same.
 Warmup is an optimization, not a requirement for uploading: if it fails or
 the upload reaches another server instance, that instance can still load its
 image model when it handles the search.
+
+## How an artwork image is shown
+
+1. The visitor selects a thumbnail; `frontend/gallery.js` reports the artwork to
+   `frontend/artwork-viewer.js`, which opens the dialog.
+2. The viewer loads the full-resolution image through
+   `GET /api/image-proxy?url=...`. `backend/api/image_proxy.py` checks the URL
+   against `backend/domain/image_hosts.py`, downloads the image from the
+   museum, and returns it from our own domain.
+3. Returning the image from our domain lets the browser read its pixels, which
+   museum image servers otherwise block for websites they do not allow.
+4. If the proxy fails, the viewer loads the stored image URL directly; if that
+   also fails, it shows the thumbnail with a note.
+

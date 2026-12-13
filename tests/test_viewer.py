@@ -1,5 +1,5 @@
 from pathlib import Path
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, quote, urlparse
 
 import pytest
 from playwright.sync_api import Browser, Page, Route, expect, sync_playwright
@@ -10,6 +10,11 @@ IMAGE = (
     '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="200">'
     '<rect width="300" height="200" fill="#98714e"/></svg>'
 )
+PORTRAIT = '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="400"/>'
+
+
+def _image_body(path: str) -> str:
+    return PORTRAIT if path.endswith("/portrait.svg") else IMAGE
 
 
 @pytest.fixture(scope="session")
@@ -57,6 +62,10 @@ def _result(**overrides):
     }
 
 
+def _proxy_url(image_url: str) -> str:
+    return f"/api/image-proxy?url={quote(image_url, safe='')}"
+
+
 def _open_page(
     page: Page,
     results: list[dict],
@@ -70,9 +79,11 @@ def _open_page(
     medium_failures: list[bool] | None = None,
     source_options: list[str] | None = None,
     source_failures: list[bool] | None = None,
+    failed_proxies: set[str] | None = None,
 ):
     requests = []
     failed_images = failed_images or set()
+    failed_proxies = failed_proxies or set()
 
     def handle(route: Route):
         request = route.request
@@ -83,13 +94,22 @@ def _open_page(
         elif url.netloc == "viewer.example.test" and url.path in {
             "/static/app.js", "/static/gallery.js", "/static/filters.js",
             "/static/choice-filter-ui.js", "/static/artwork-viewer.js",
-            "/static/styles.css",
+            "/static/search-strategies.js", "/static/styles.css",
         }:
             asset = FRONTEND_DIR / url.path.removeprefix("/static/")
             content_type = "text/javascript" if asset.suffix == ".js" else "text/css"
             route.fulfill(content_type=content_type, body=asset.read_text(encoding="utf-8"))
         elif url.netloc == "viewer.example.test" and url.path.startswith("/api/warmup-"):
             route.fulfill(status=204)
+        elif url.netloc == "viewer.example.test" and url.path == "/api/image-proxy":
+            source = parse_qs(url.query).get("url", [""])[0]
+            source_url = urlparse(source)
+            if source in failed_proxies or source in failed_images:
+                route.fulfill(status=404)
+            else:
+                route.fulfill(
+                    content_type="image/svg+xml", body=_image_body(source_url.path)
+                )
         elif url.netloc == "viewer.example.test" and url.path == "/api/filter-options":
             is_source = parse_qs(url.query).get("field") == ["source_institution"]
             failures = source_failures if is_source else medium_failures
@@ -118,10 +138,7 @@ def _open_page(
             if delayed_thumbnails is not None and url.path.endswith("/delayed.svg"):
                 delayed_thumbnails.append(route)
             else:
-                image = IMAGE
-                if url.path.endswith("/portrait.svg"):
-                    image = '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="400"/>'
-                route.fulfill(content_type="image/svg+xml", body=image)
+                route.fulfill(content_type="image/svg+xml", body=_image_body(url.path))
         else:
             route.abort()
 
@@ -278,7 +295,7 @@ def test_text_search_opens_image_details_and_restores_focus(page: Page):
     dialog = page.get_by_role("dialog", name="A painting")
     expect(dialog).to_be_visible()
     expect(dialog.get_by_role("img", name="A painting")).to_have_attribute(
-        "src", "https://images.example.test/full.svg"
+        "src", _proxy_url("https://images.example.test/full.svg")
     )
     expect(page.locator("#artwork-image-status")).to_be_empty()
     expect(page.locator("#artwork-metadata dd")).to_have_text(
@@ -296,6 +313,31 @@ def test_text_search_opens_image_details_and_restores_focus(page: Page):
     page.keyboard.press("Escape")
     expect(dialog).not_to_be_visible()
     expect(card).to_be_focused()
+
+
+def test_viewer_loads_full_image_through_backend_proxy(page: Page):
+    requests = _open_page(page, [_result()])
+    _search(page)
+    page.get_by_role("button", name="View artwork: A painting").click()
+    image = page.locator("#artwork-image")
+    expect(image).to_be_visible()
+    expect(image).to_have_attribute(
+        "src", _proxy_url("https://images.example.test/full.svg")
+    )
+    expect(page.locator("#artwork-image-status")).to_be_empty()
+    assert not any(url == "https://images.example.test/full.svg" for _, url in requests)
+    assert any(urlparse(url).path == "/api/image-proxy" for _, url in requests)
+
+
+def test_viewer_uses_direct_image_when_proxy_fails(page: Page):
+    full_url = "https://images.example.test/full.svg"
+    _open_page(page, [_result()], failed_proxies={full_url})
+    _search(page)
+    page.get_by_role("button", name="View artwork: A painting").click()
+    image = page.locator("#artwork-image")
+    expect(image).to_be_visible()
+    expect(image).to_have_attribute("src", full_url)
+    expect(page.locator("#artwork-image-status")).to_be_empty()
 
 
 def test_search_without_selected_filters(page: Page):
@@ -1318,7 +1360,7 @@ def test_rapid_reopening_keeps_the_new_image(page: Page):
     expect(page.get_by_role("dialog", name="Another painting")).to_be_visible()
     expect(page.locator("#artwork-image")).to_be_visible()
     expect(page.locator("#artwork-image")).to_have_attribute(
-        "src", "https://images.example.test/new.svg"
+        "src", _proxy_url("https://images.example.test/new.svg")
     )
 
 

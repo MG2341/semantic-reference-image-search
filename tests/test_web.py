@@ -9,6 +9,7 @@ from PIL import Image
 import web
 from backend.bootstrap import Encoder
 from backend.api import routes
+from backend.api.image_proxy import FetchedImage
 from backend.search.index import SearchMatch
 
 
@@ -148,6 +149,44 @@ def test_search_endpoint_loads_resources_at_startup(monkeypatch):
     assert image_response.status_code == 200
     assert image_response.json() == response.json()
     assert calls == {"model": 1, "index": 1, "search": 3}
+
+
+def test_image_proxy_serves_allowed_museum_image(monkeypatch):
+    monkeypatch.setattr(web, "initialize_database", lambda: None)
+    monkeypatch.setattr(web, "load_encoder", _fake_encoder)
+    monkeypatch.setattr(web, "load_search_index", lambda: {})
+    requested = []
+
+    def fetch_image(url):
+        requested.append(url)
+        return FetchedImage(content=b"image-bytes", media_type="image/jpeg")
+
+    monkeypatch.setattr(routes, "fetch_image", fetch_image)
+    url = "https://images.metmuseum.org/CRDImages/ep/original/DP-1.jpg"
+
+    with TestClient(web.app) as client:
+        response = client.get("/api/image-proxy", params={"url": url})
+
+    assert requested == [url]
+    assert response.status_code == 200
+    assert response.content == b"image-bytes"
+    assert response.headers["content-type"] == "image/jpeg"
+    assert response.headers["x-content-type-options"] == "nosniff"
+    assert "max-age=86400" in response.headers["cache-control"]
+
+
+def test_image_proxy_rejects_urls_outside_allowed_hosts(monkeypatch):
+    monkeypatch.setattr(web, "initialize_database", lambda: None)
+    monkeypatch.setattr(web, "load_encoder", _fake_encoder)
+    monkeypatch.setattr(web, "load_search_index", lambda: {})
+
+    with TestClient(web.app) as client:
+        response = client.get("/api/image-proxy", params={"url": "https://evil.example/x.jpg"})
+        missing = client.get("/api/image-proxy")
+
+    assert response.status_code == 400
+    assert response.json() == {"detail": "url is not on an allowed artwork image host"}
+    assert missing.status_code == 422
 
 
 def test_image_search_rejects_non_image_upload(monkeypatch):
