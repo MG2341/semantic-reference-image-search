@@ -9,6 +9,7 @@ from fastapi import APIRouter, File, HTTPException, Query, Request, UploadFile
 from fastapi.responses import Response
 from PIL import Image
 
+from backend.api.image_proxy import ImageProxyError, fetch_image
 from backend.api.schemas import ArtworkResponse, RandomGalleryRequest, SearchResponse
 from backend.domain.medium_categories import normalize_medium_categories
 from backend.domain.metadata_normalization import normalize_filter_value
@@ -26,6 +27,25 @@ router = APIRouter()
 
 WARMUP_LIMIT = 30
 WARMUP_WINDOW_SECONDS = 60
+
+
+IMAGE_PROXY_CACHE_SECONDS = 24 * 60 * 60
+
+
+@router.get("/api/image-proxy")
+def proxy_image(url: Annotated[str, Query(min_length=1)]) -> Response:
+    try:
+        image = fetch_image(url)
+    except ImageProxyError as error:
+        raise HTTPException(status_code=error.status_code, detail=str(error)) from error
+    return Response(
+        content=image.content,
+        media_type=image.media_type,
+        headers={
+            "Cache-Control": f"public, max-age={IMAGE_PROXY_CACHE_SECONDS}",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
 
 
 @router.get("/api/filter-suggestions", response_model=list[str])
